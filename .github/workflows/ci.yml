@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Job names are the required-check names in branch protection (S1 Task 5). Do not rename
+  # without updating protection and tests/regression/test_ci_workflows.py.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      # Core + dev only; never the `mlx` extra (no runner has a usable Metal GPU).
+      - run: pip install -e '.[dev]'
+      # The floor is `[tool.coverage.report] fail_under` in pyproject.toml; pytest-cov
+      # enforces it, so no number is hard-coded here.
+      - run: pytest --cov --cov-report=term-missing
+
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Internal (file) links only; external citations are checked by hand in S2 and S10.
+      - uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: --offline --no-progress --exclude-path .superpowers '**/*.md'
+          fail: true
+
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Conventional Commits title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|chore|docs|test|ci|refactor)(\(.+\))?: .+'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "PR title must be a Conventional Commit, e.g. 'feat(harness): add X'. Got: $TITLE"
+            exit 1
+          fi

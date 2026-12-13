@@ -1,0 +1,65 @@
+"""Branch protection (S1 Task 5) requires checks by *name*. If a job is renamed, the
+required check never reports and main is silently unprotected. Pin the names here."""
+
+from __future__ import annotations
+
+import itertools
+from pathlib import Path
+
+import pytest
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+
+REQUIRED_CHECKS = {
+    "lint",
+    "test (ubuntu-latest, 3.11)",
+    "test (ubuntu-latest, 3.12)",
+    "test (macos-latest, 3.11)",
+    "test (macos-latest, 3.12)",
+    "secrets",
+    "links",
+    "pr-title",
+}
+
+
+def _workflows() -> dict[str, dict]:
+    return {p.name: yaml.safe_load(p.read_text()) for p in sorted(WORKFLOWS.glob("*.yml"))}
+
+
+def _check_names(workflow: dict) -> set[str]:
+    """The status-check names GitHub reports for a workflow's jobs."""
+    names: set[str] = set()
+    for job_id, job in workflow["jobs"].items():
+        matrix = job.get("strategy", {}).get("matrix")
+        base = job.get("name", job_id)
+        if matrix:
+            keys = list(matrix)
+            for combo in itertools.product(*(matrix[k] for k in keys)):
+                names.add(f"{base} ({', '.join(str(v) for v in combo)})")
+        else:
+            names.add(base)
+    return names
+
+
+def test_check_names_match_branch_protection():
+    reported: set[str] = set()
+    for workflow in _workflows().values():
+        reported |= _check_names(workflow)
+    assert reported == REQUIRED_CHECKS
+
+
+@pytest.mark.parametrize("name", ["ci.yml", "secrets.yml"])
+def test_runs_on_pull_requests_and_main_pushes(name: str):
+    workflow = _workflows()[name]
+    triggers = workflow.get("on") or workflow[True]  # PyYAML reads the bare key `on` as True
+    assert "pull_request" in triggers
+    assert triggers["push"]["branches"] == ["main"]
+
+
+def test_ci_never_installs_the_mlx_extra_and_passes_no_secrets():
+    for name, workflow in _workflows().items():
+        text = yaml.safe_dump(workflow)
+        assert ".[mlx" not in text and "mlx-lm" not in text, f"{name} must not install MLX"
+        secret_refs = [t for t in text.split("secrets.")[1:] if not t.startswith("GITHUB_TOKEN")]
+        assert secret_refs == [], f"{name} passes a secret other than GITHUB_TOKEN"
