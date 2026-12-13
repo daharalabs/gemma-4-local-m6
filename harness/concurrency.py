@@ -13,9 +13,9 @@ measures queueing, not batching; the harness says so rather than pretending othe
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Callable
 
 from .runtimes.base import GenerationResult
 
@@ -54,7 +54,9 @@ class ConcurrencyResult:
         }
 
 
-def run_level(request: Callable[[], GenerationResult], concurrency: int, warmup: int = 1) -> LevelResult:
+def run_level(
+    request: Callable[[], GenerationResult], concurrency: int, warmup: int = 1
+) -> LevelResult:
     """Fire ``concurrency`` requests at once; return the p50/p95 TPOT across them."""
     tpots: list[float] = []
     errors = 0

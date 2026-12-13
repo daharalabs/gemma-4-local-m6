@@ -13,7 +13,7 @@ import platform
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .references import CHIPS
 
@@ -128,7 +128,7 @@ class Report:
     def to_dict(self) -> dict:
         return {
             "schema_version": self.schema_version,
-            "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "env": asdict(self.env),
             "runs": [asdict(r) for r in self.runs],
             "derived": self.derived,
@@ -150,14 +150,16 @@ class Report:
             f"  machine : {e.chip}, {e.unified_memory_gb}GB unified"
             + (f", {e.memory_bandwidth_gb_s} GB/s" if e.memory_bandwidth_gb_s else ""),
             f"  runtime : {e.runtime} {e.runtime_version}   os: {e.os}   python: {e.python}",
-            f"  power   : {e.power_source or 'not read (cost falls back to an assumed watt figure)'}",
+            "  power   : "
+            f"{e.power_source or 'not read (cost falls back to an assumed watt figure)'}",
             "",
             f"  {'model':<8} {'quant':<12} {'metric':<20} {'value':>12} {'stdev':>10}  [label]",
         ]
         for r in self.runs:
             stdev = "" if r.stdev is None else f"{r.stdev:.3f}"
             lines.append(
-                f"  {r.model:<8} {r.quant_detail:<12} {r.metric:<20} {r.value:>12.3f} {stdev:>10}  [{r.label}]"
+                f"  {r.model:<8} {r.quant_detail:<12} {r.metric:<20} "
+                f"{r.value:>12.3f} {stdev:>10}  [{r.label}]"
             )
         if self.derived:
             lines.append("")

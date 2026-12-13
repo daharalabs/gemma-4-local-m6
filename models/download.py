@@ -89,7 +89,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         for name, spec in reg["variants"].items():
             verified = "verified" if spec.get("verified") else "UNVERIFIED id"
-            print(f"  {name:<8} {spec['repo_id']:<28} {spec['params_total_b']}B total  [{verified}]")
+            print(
+                f"  {name:<8} {spec['repo_id']:<28} {spec['params_total_b']}B total  [{verified}]"
+            )
         return 0
 
     if not os.environ.get("HF_TOKEN"):

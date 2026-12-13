@@ -118,4 +118,7 @@ if __name__ == "__main__":
     print(f"  weight memory : {weight_memory_gb(11.95, 'four_bit'):.2f} GB")
     print(f"  ceiling       : {rl.tokens_per_sec_ceiling:.1f} tokens/sec  [{rl.label}]")
     print(f"  ms/token floor: {rl.ms_per_token_floor:.1f} ms")
-    print("  measure the real sustained rate with: python -m harness.bench --model <path> --runtime mlx")
+    print(
+        "  measure the real sustained rate with: "
+        "python -m harness.bench --model <path> --runtime mlx"
+    )

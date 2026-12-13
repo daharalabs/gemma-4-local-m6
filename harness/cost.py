@@ -53,7 +53,10 @@ def local_usd_per_1m_tokens(
 ) -> float:
     """Marginal local cost per one million output tokens, to compare against the
     dated API table in FACTS §7."""
-    return local_marginal_usd_per_token(power_watts, tokens_per_sec, electricity_rate_per_kwh) * 1_000_000
+    return (
+        local_marginal_usd_per_token(power_watts, tokens_per_sec, electricity_rate_per_kwh)
+        * 1_000_000
+    )
 
 
 def breakeven_output_tokens(
@@ -93,7 +96,9 @@ class CrossoverResult:
             "read_date": self.read_date,
             "local_usd_per_1m": round(self.local_usd_per_1m, 4),
             "breakeven_output_tokens": (
-                None if self.breakeven_output_tokens is None else round(self.breakeven_output_tokens)
+                None
+                if self.breakeven_output_tokens is None
+                else round(self.breakeven_output_tokens)
             ),
             "label": self.label,
         }
@@ -135,7 +140,9 @@ def compute_crossover(
     caller is responsible for labelling it as such.
     """
     api_prices = api_prices or API_PRICES
-    local_per_token = local_marginal_usd_per_token(power_watts, tokens_per_sec, electricity_rate_per_kwh)
+    local_per_token = local_marginal_usd_per_token(
+        power_watts, tokens_per_sec, electricity_rate_per_kwh
+    )
     local_1m = local_per_token * 1_000_000
     results: list[CrossoverResult] = []
     for price in api_prices.values():

@@ -5,7 +5,8 @@ weights tuned for Metal (FACTS §5 [C11][C12]). The "8-bit" rung on a Mac is INT
 FP8: there is no FP8 execution path on Apple Silicon, so we never emit an FP8 file here
 (see ``fp8_note.md``).
 
-    python -m quantize.mlx_convert --hf-path ./models/weights/E4B --bits 4 --out ./models/build/E4B-mlx-int4
+    python -m quantize.mlx_convert --hf-path ./models/weights/E4B --bits 4 \\
+        --out ./models/build/E4B-mlx-int4
 """
 
 from __future__ import annotations
@@ -34,9 +35,15 @@ def convert(hf_path: str, out_path: str, bits: int | None = 4, group_size: int =
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--hf-path", required=True, help="Local HF checkpoint (from models/download.py).")
-    p.add_argument("--bits", type=int, default=4, choices=(4, 8), help="Omit --quantize-off for INT4/INT8.")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--hf-path", required=True, help="Local HF checkpoint (from models/download.py)."
+    )
+    p.add_argument(
+        "--bits", type=int, default=4, choices=(4, 8), help="Omit --quantize-off for INT4/INT8."
+    )
     p.add_argument("--full", action="store_true", help="Full fp16 MLX build (no quantization).")
     p.add_argument("--group-size", type=int, default=64)
     p.add_argument("--out", required=True, help="Output MLX directory.")

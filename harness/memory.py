@@ -36,7 +36,12 @@ class MemorySampler:
     included so a spawned worker's memory is counted too.
     """
 
-    def __init__(self, pid: int | None = None, interval_s: float = 0.1, limit_gb: float = REFERENCE_UNIFIED_MEMORY_GB):
+    def __init__(
+        self,
+        pid: int | None = None,
+        interval_s: float = 0.1,
+        limit_gb: float = REFERENCE_UNIFIED_MEMORY_GB,
+    ):
         self.proc = psutil.Process(pid) if pid else psutil.Process()
         self.interval_s = interval_s
         self.limit_gb = limit_gb
@@ -64,7 +69,7 @@ class MemorySampler:
             self._samples += 1
             time.sleep(self.interval_s)
 
-    def __enter__(self) -> "MemorySampler":
+    def __enter__(self) -> MemorySampler:
         self._peak_bytes = self._rss_bytes()
         self._samples = 1
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -108,7 +113,9 @@ def spill_context_length(
     budget_bytes = (limit_gb - weight_gb - overhead_gb) * BYTES_PER_GB
     if budget_bytes <= 0:
         return 0
-    per_token = kv_cache_bytes(n_layers, n_kv_heads, head_dim, seq_len=1, bytes_per_elem=bytes_per_elem, batch=batch)
+    per_token = kv_cache_bytes(
+        n_layers, n_kv_heads, head_dim, seq_len=1, bytes_per_elem=bytes_per_elem, batch=batch
+    )
     if per_token <= 0:
         return 0
     return int(budget_bytes // per_token)

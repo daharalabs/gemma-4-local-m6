@@ -106,5 +106,5 @@ class Runtime(abc.ABC):
     def cold_start_seconds(self) -> float | None:
         return self._cold_start_s
 
-    def close(self) -> None:  # optional cleanup hook
+    def close(self) -> None:  # noqa: B027  (optional cleanup hook; the default is a no-op)
         """Release any resources (a spawned server, a loaded model). Default no-op."""
