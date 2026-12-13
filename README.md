@@ -11,7 +11,7 @@ downloader, a quantization ladder that shrinks the weights one rung at a time (B
 8-bit to 4-bit), a benchmark harness that loads each rung and times real token
 generation, and an analysis layer that reads the results and states the latency /
 privacy / cost verdict. The deliverable is measured, not asserted: you run the harness on
-your own 24GB machine and read what actually happens.
+your own 32GB machine and read what actually happens.
 
 ## How to finish this capstone
 
@@ -31,7 +31,7 @@ cannot ship. You are done when:
 Every number you report is `[PUBLISHED]` with its citation, `[MEASURE]` with the reproduce
 command, or `[DERIVED]` arithmetic marked as a ceiling. Nothing is fabricated.
 
-A quantization ladder and a benchmark harness that find where a 24GB Mac beats an API
+A quantization ladder and a benchmark harness that find where a 32GB Mac beats an API
 for running Gemma 4 on your own hardware. You download a variant, build it down the
 ladder (BF16 to 8-bit to 4-bit), and measure what actually happens: time per output
 token, time to first token, cold start, the memory ceiling, how many concurrent users
@@ -52,10 +52,10 @@ So single-stream speed tracks memory bandwidth far more than it tracks raw compu
 Mac helps here because its unified memory lets the GPU read weights at full bandwidth
 with no copy from host to device, which is why a Mac can hold its own against a discrete
 GPU of the same VRAM for local single-stream inference. The reference machine for this
-project is a 24GB Apple M4 Pro at 273 GB/s (FACTS §1, §4).
+project is a 32GB Apple M6 at 170 GB/s (FACTS §1, §4).
 
 Given that, the local question is small and concrete: which rung of the quantization
-ladder fits in 24GB, and how fast does it read? The ladder shrinks the weights (2 bytes
+ladder fits in 32GB, and how fast does it read? The ladder shrinks the weights (2 bytes
 per parameter at BF16, 1 at 8-bit, 0.5 at 4-bit), and the harness measures the speed and
 the memory. The roofline tells you the ceiling; the harness tells you the floor; the gap
 between them is the efficiency story you can tell without inventing a number.
@@ -90,7 +90,7 @@ between them is the efficiency story you can tell without inventing a number.
                                                      │
                                                      ▼
   harness/bench.py ── runtimes/{mlx,llamacpp} ── per-token timings
-     ├─ memory.py       peak resident set, the 24GB spill point
+     ├─ memory.py       peak resident set, the spill point
      ├─ power.py        wall/package watts (powermetrics), for energy/token
      ├─ concurrency.py  ramp users to a p95 ms/token budget
      ├─ roofline.py     the DERIVED ceiling: bandwidth ÷ bytes-per-token
@@ -121,7 +121,7 @@ ceiling or an estimate, never as an observation.
    Gemma weights are gated, so accept the license on the model page first. Nothing here
    reads a key from anywhere but the environment.
 
-3. **Download a variant.** Start with E4B; it fits 24GB at every rung.
+3. **Download a variant.** Start with E4B; it fits 32GB at every rung.
 
    ```bash
    python -m models.download --variant E4B
@@ -220,14 +220,14 @@ Every speed and memory cell in this table is produced by running the harness. Th
 roofline ceiling is derived and weights-only; the KV cache lowers it, and no runtime
 reaches it, so your measured rate will sit below it. That gap is the point, not a defect.
 
-| Variant | Rung | Weight memory (DERIVED, FACTS §6) | Roofline ceiling on M4 Pro (DERIVED, weights only) | TPOT / tokens/sec / peak RSS |
+| Variant | Rung | Weight memory (DERIVED, FACTS §6) | Roofline ceiling on M6 at 170 GB/s (DERIVED, weights only) | TPOT / tokens/sec / peak RSS |
 |---|---|---|---|---|
-| E4B | 4-bit | ~4.0 GB | ~68 tok/s ceiling | run `make bench VARIANT=E4B DETAIL=mlx-int4` |
-| E4B | 8-bit | ~8.0 GB | ~34 tok/s ceiling | run `make bench QUANT=eight_bit DETAIL=mlx-int8` |
-| 12B | 4-bit | ~6.0 GB | ~46 tok/s ceiling | run `make bench VARIANT=12B DETAIL=mlx-int4` |
-| 12B | 8-bit | ~12.0 GB | ~23 tok/s ceiling | run `make bench VARIANT=12B QUANT=eight_bit` |
-| 26B A4B | 4-bit | ~12.6 GB total (3.8B active) | ~140 tok/s ceiling on active params | run `make bench VARIANT=26B-A4B` |
-| 31B | 4-bit | ~15.4 GB (tight) | ~18 tok/s ceiling | run `make bench VARIANT=31B DETAIL=mlx-int4` |
+| E4B | 4-bit | ~4.0 GB | ~42 tok/s ceiling | run `make bench VARIANT=E4B DETAIL=mlx-int4` |
+| E4B | 8-bit | ~8.0 GB | ~21 tok/s ceiling | run `make bench QUANT=eight_bit DETAIL=mlx-int8` |
+| 12B | 4-bit | ~6.0 GB | ~28 tok/s ceiling | run `make bench VARIANT=12B DETAIL=mlx-int4` |
+| 12B | 8-bit | ~12.0 GB | ~14 tok/s ceiling | run `make bench VARIANT=12B QUANT=eight_bit` |
+| 26B A4B | 4-bit | ~12.6 GB total (3.8B active) | ~89 tok/s ceiling on active params | run `make bench VARIANT=26B-A4B` |
+| 31B | 4-bit | ~15.4 GB | ~11 tok/s ceiling | run `make bench VARIANT=31B DETAIL=mlx-int4` |
 
 The 26B A4B row is where the MoE trap shows up (FACTS §1). It reads like its 3.8B active
 budget, so its ceiling is high, but all 25.2B parameters stay resident, so its memory
@@ -293,7 +293,7 @@ Full sources and read dates are in [`FACTS.md`](FACTS.md). The ones this README 
 
 - [C1] Gemma 4 model card, Google AI for Developers — https://ai.google.dev/gemma/docs/core/model_card_4
 - [C2] google/gemma-4-26B-A4B, Hugging Face — https://huggingface.co/google/gemma-4-26B-A4B
-- [C4] Apple introduces M4 Pro and M4 Max, Apple Newsroom — https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/
+- [C21] MacBook Pro 14-inch (M6) Technical Specifications, Apple — https://www.apple.com/macbook-pro/liquid-retina-xdr-display/specs/
 - [C9] NVIDIA Hopper: H100 and FP8 support, Lambda — https://lambda.ai/blog/nvidia-hopper-h100-and-fp8-support
 - [C10] FP8 W8A8, vLLM docs — https://docs.vllm.ai/en/latest/quantization/fp8.html
 - [C11] Explore large language models on Apple silicon with MLX, WWDC25 — https://developer.apple.com/videos/play/wwdc2025/298/

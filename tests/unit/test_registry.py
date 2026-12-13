@@ -3,7 +3,8 @@ a wrong parameter count or context length, so the test pins them here."""
 
 from __future__ import annotations
 
-from models import get_variant, load_registry
+from harness.references import CHIPS, REFERENCE_CHIP, REFERENCE_UNIFIED_MEMORY_GB
+from models import get_variant, load_registry, reference_bandwidth_gb_s
 
 # FACTS §1, the Gemma 4 lineup. (variant -> total params B, context tokens, modalities)
 FACTS_TABLE = {
@@ -57,3 +58,25 @@ def test_bytes_per_param_ladder():
     assert reg["bytes_per_param"]["full"] == 2
     assert reg["bytes_per_param"]["eight_bit"] == 1
     assert reg["bytes_per_param"]["four_bit"] == 0.5
+
+
+def test_reference_machine_is_m6_32gb_170():
+    # FACTS §4 [C21]: M6, 24/32 GB = 170 GB/s. This machine has 32 GB.
+    ref = load_registry()["reference_machine"]
+    assert "M6" in ref["name"] and "32GB" in ref["name"]
+    assert ref["unified_memory_gb"] == REFERENCE_UNIFIED_MEMORY_GB == 32
+    assert ref["memory_bandwidth_gb_s"] == reference_bandwidth_gb_s() == 170
+    assert "M6" in REFERENCE_CHIP and CHIPS[REFERENCE_CHIP].memory_bandwidth_gb_s == 170
+
+
+def test_fits_in_32gb_weights_only_matches_facts_6():
+    # FACTS §6, weights only on 32 GB: BF16 12B (~24 GB) is tight but listed; 26B A4B 8-bit
+    # (~25 GB) is tight but listed; 31B 8-bit (~31 GB) does not fit; E4B fits at every rung.
+    fits = load_registry()["fits_in_32gb_weights_only"]
+    assert fits == {
+        "E2B": ["full", "eight_bit", "four_bit"],
+        "E4B": ["full", "eight_bit", "four_bit"],
+        "12B": ["full", "eight_bit", "four_bit"],
+        "26B-A4B": ["eight_bit", "four_bit"],
+        "31B": ["four_bit"],
+    }

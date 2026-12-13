@@ -66,13 +66,14 @@ Memory is set by **total** parameters, not active ones. Compute per token scales
 active 3.8B; footprint scales with the full 25.2B. Do not tell a reader a 26B A4B "only needs
 3.8B of memory."
 
-### The 24GB / consumer reference machine
+### The 32GB reference machine
 
-The brief pins a 24GB consumer machine. On Apple Silicon that is a base **M4 Pro** (24GB is
-its entry unified-memory configuration [C4]). Everything in this project treats that as the
-reference device. The variants that a 24GB machine can hold, by weight memory alone, are E2B,
-E4B, 12B (quantized), and the 4-bit MoE/31B (tight). See §5 for the arithmetic and the
-harness step that confirms the real ceiling.
+The reference device is a MacBook Pro with an **Apple M6** and 32GB of unified memory
+(measured with `sysctl` / `system_profiler`; the chip's published bandwidth is in §4 [C21]).
+By weight memory alone, a 32GB machine holds E2B and E4B at every rung, 12B (BF16 ≈ 24 GB is
+tight, expect spill; 8-bit and 4-bit comfortably), 26B A4B at 8-bit (≈ 25 GB, tight) and
+4-bit, and 31B at 4-bit; 31B at 8-bit (≈ 31 GB) does not fit. Those are **[DERIVED]**
+hypotheses: the harness measures the real peak and the spill. See §6 for the arithmetic.
 
 ---
 
@@ -125,10 +126,10 @@ spine of the whole analysis.
 | Chip | Unified memory | Memory bandwidth |
 |---|---|---|
 | Apple M6 | 16GB | 153 GB/s |
-| Apple M6 | 24GB or 32GB | 170 GB/s |
+| Apple M6 | 24 or 32 GB | 170 GB/s |
 
-Apple's page words it as "16GB unified memory (153GB/s memory bandwidth)" and "24GB or 32GB
-unified memory (170GB/s memory bandwidth)", and gives the chip as "Up to 170GB/s memory
+Apple's page words the 16GB line as "16GB unified memory (153GB/s memory bandwidth)", gives
+170GB/s for the 24 and 32 GB configurations, and gives the chip as "Up to 170GB/s memory
 bandwidth". [C21] The reference machine here has 32GB, so its published bandwidth is
 **170 GB/s**. The bandwidth is a published figure; this repo does not measure it.
 
@@ -189,7 +190,7 @@ The ladder we actually build and measure on the Mac is therefore:
 
 ---
 
-## 6. Memory arithmetic — what fits in 24GB
+## 6. Memory arithmetic — what fits in 32GB
 
 **[DERIVED]** — plain arithmetic on the [PUBLISHED] parameter counts (§1). Weight memory only.
 It excludes the KV cache, activations, and OS/runtime overhead, so the real ceiling is lower.
@@ -197,12 +198,12 @@ The harness measures the true resident-set peak (§8).
 
 Weight memory ≈ parameter count × bytes per parameter (2 / 1 / 0.5 for full / 8-bit / 4-bit).
 
-| Variant | Full (BF16) | 8-bit | 4-bit | Fits in 24GB (weights only)? |
+| Variant | Full (BF16) | 8-bit | 4-bit | Fits in 32GB (weights only)? |
 |---|---|---|---|---|
 | E4B (8B w/ emb) | ~16 GB | ~8 GB | ~4 GB | yes at every rung |
-| 12B Unified (11.95B) | ~24 GB | ~12 GB | ~6 GB | 8-bit and 4-bit yes; BF16 no with overhead |
-| 26B A4B (25.2B total) | ~50 GB | ~25 GB | ~12.6 GB | only 4-bit, and remember §1 (total, not active) |
-| 31B (30.7B) | ~61 GB | ~31 GB | ~15.4 GB | only 4-bit, tight once the KV cache grows |
+| 12B Unified (11.95B) | ~24 GB | ~12 GB | ~6 GB | 8-bit and 4-bit yes; BF16 tight, expect spill |
+| 26B A4B (25.2B total) | ~50 GB | ~25 GB | ~12.6 GB | 4-bit yes; 8-bit tight; BF16 no; remember §1 (total, not active) |
+| 31B (30.7B) | ~61 GB | ~31 GB | ~15.4 GB | only 4-bit; 8-bit (~31 GB) does not fit |
 
 **KV cache** grows with context and adds to the ceiling. Per token, per layer, it stores a key
 and a value vector for every KV head:
@@ -213,7 +214,7 @@ kv_bytes ≈ 2 × n_layers × n_kv_heads × head_dim × seq_len × bytes_per_ele
 
 Fill `n_layers`, `n_kv_heads`, `head_dim` from each variant's `config.json`; the harness reads
 them so you do not hand-transcribe. This is why "the weights fit" is not the same as "the run
-fits" — a long context or several concurrent users can push a 4-bit 31B past 24GB. The harness
+fits" — a long context or several concurrent users can push an 8-bit 26B A4B (~25 GB of weights) past 32GB. The harness
 reports the real peak and the point where it spills.
 
 ---
@@ -272,8 +273,8 @@ ms_per_token_floor     ≈ 1000 / tokens_per_sec_ceiling
 ```
 
 Worked example, weights only, for intuition — **a ceiling, not a measurement**:
-Gemma 4 12B at 4-bit ≈ 11.95B × 0.5 B ≈ 6.0 GB. On the M4 Pro reference at 273 GB/s [C4]:
-ceiling ≈ 273 / 6.0 ≈ **~45 tokens/sec**, i.e. an ms/token *floor* near 22 ms. Real sustained
+Gemma 4 12B at 4-bit ≈ 11.95B × 0.5 B ≈ 6.0 GB. On the M6 reference at 170 GB/s [C21]:
+ceiling ≈ 170 / 6.0 ≈ **~28 tokens/sec**, i.e. an ms/token *floor* near 35 ms. Real sustained
 throughput is lower — the KV cache adds bytes, and no runtime hits 100% of peak bandwidth. The
 harness reports the actual sustained ms/token; the gap between it and this ceiling is the
 "efficiency" story a chapter can tell honestly.
@@ -320,7 +321,7 @@ is pinned here. Downstream surfaces present them as "measure with the harness," 
 - **Sustained tokens/sec** — the headline decode rate, reported with its variance across runs,
   not a single lucky number.
 - **Memory ceiling** — peak resident memory during a run, and the context length / concurrency
-  at which it crosses the 24GB line and spills.
+  at which it crosses the 32GB line and spills.
 - **Max concurrent users before the latency budget breaks** — ramp batch/concurrency until p95
   TPOT exceeds a stated budget (e.g. 50 ms/token); report the last count that stayed under it.
 - **The crossover** — the local $/1M-token and the break-even token volume vs each API row in §7,
@@ -339,11 +340,11 @@ above the break-even volume, the API wins below it).
 - [C1] Gemma 4 model card, Google AI for Developers — https://ai.google.dev/gemma/docs/core/model_card_4
 - [C2] google/gemma-4-26B-A4B, Hugging Face — https://huggingface.co/google/gemma-4-26B-A4B
 - [C3] Gemma (language model), Wikipedia (release-date coverage, secondary) — https://en.wikipedia.org/wiki/Gemma_(language_model)
-- [C4] Apple introduces M4 Pro and M4 Max, Apple Newsroom (Oct 2024) — https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/
+- [C4] Apple introduces M4 Pro and M4 Max, Apple Newsroom (Oct 2024) — https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/ <!-- historical -->
 - [C5] Gemma 3 model card, Google AI for Developers — https://ai.google.dev/gemma/docs/core/model_card_3
 - [C6] Welcome Gemma 3, Hugging Face blog — https://huggingface.co/blog/gemma3
-- [C7] MacBook Pro (14-inch, M4 Pro or M4 Max, 2024) tech specs, Apple Support — https://support.apple.com/en-us/121553
-- [C8] Apple M4, Wikipedia (bandwidth table) — https://en.wikipedia.org/wiki/Apple_M4
+- [C7] MacBook Pro (14-inch, M4 Pro or M4 Max, 2024) tech specs, Apple Support — https://support.apple.com/en-us/121553 <!-- historical -->
+- [C8] Apple M4, Wikipedia (bandwidth table) — https://en.wikipedia.org/wiki/Apple_M4 <!-- historical -->
 - [C9] NVIDIA Hopper: H100 and FP8 support, Lambda — https://lambda.ai/blog/nvidia-hopper-h100-and-fp8-support
 - [C10] FP8 W8A8, vLLM docs — https://docs.vllm.ai/en/latest/quantization/fp8.html
 - [C11] Explore large language models on Apple silicon with MLX, WWDC25 — https://developer.apple.com/videos/play/wwdc2025/298/

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gemma 4, fully local — Vizuara capstone</title>
-<meta name="description" content="A guided capstone: build a quantization ladder and a benchmark harness, then measure where a 24GB Mac beats an API for running Gemma 4. Every speed number is measured on your machine or cited, never invented.">
+<meta name="description" content="A guided capstone: build a quantization ladder and a benchmark harness, then measure where a 32GB Mac beats an API for running Gemma 4. Every speed number is measured on your machine or cited, never invented.">
 <meta property="og:title" content="Gemma 4, fully local">
-<meta property="og:description" content="Build a quantization ladder and a benchmark harness, then measure where a 24GB Mac beats an API for running Gemma 4.">
+<meta property="og:description" content="Build a quantization ladder and a benchmark harness, then measure where a 32GB Mac beats an API for running Gemma 4.">
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -180,7 +180,7 @@
 <div class="nav-outer">
   <nav class="nav">
     <span class="mark">Vizuara <span>·</span> Capstone</span>
-    <a class="btn small" href="https://github.com/VizuaraAI/capstone-gemma-4-local">View on GitHub</a>
+    <a class="btn small" href="https://github.com/sourav-dhar/gemma-4-local-m6">View on GitHub</a>
   </nav>
 </div>
 
@@ -189,9 +189,9 @@
   <div class="wrap">
     <p class="eyebrow">Inference-Engineering Capstone · Vizuara AI Labs</p>
     <h1><span class="soft">Gemma 4,</span> fully local</h1>
-    <p class="desc">You build a quantization ladder and a benchmark harness, then measure — on your own 24GB machine — where running Gemma 4 locally beats calling an API.</p>
+    <p class="desc">You build a quantization ladder and a benchmark harness, then measure — on your own 32GB machine — where running Gemma 4 locally beats calling an API.</p>
     <div class="cta">
-      <a class="btn" href="https://github.com/VizuaraAI/capstone-gemma-4-local">View on GitHub</a>
+      <a class="btn" href="https://github.com/sourav-dhar/gemma-4-local-m6">View on GitHub</a>
     </div>
     <div class="textlinks">
       <a class="tlink" href="#build">What you'll build &darr;</a>
@@ -207,7 +207,7 @@
       <p class="eyebrow">What you'll build</p>
       <h2><span class="soft">A ladder, a harness,</span> and a verdict you measured</h2>
       <p>In this project you build a small, runnable system for one Gemma 4 variant. You download the weights, shrink them one rung at a time down a quantization ladder (BF16 to 8-bit to 4-bit), then run a harness that loads each rung, generates real tokens, times every one, and records what your machine actually did.</p>
-      <p>The single graded artifact is a <span class="inline">results.json</span> file written by the harness. It carries the full reproducibility envelope: the model and quant rung, the runtime version, the chip, the unified-memory size, the macOS version, and the raw per-token timings. A number without that envelope does not count. You should finish this section able to say the project back in one sentence: <em>measure where a 24GB Mac beats an API for Gemma 4, and prove every number.</em></p>
+      <p>The single graded artifact is a <span class="inline">results.json</span> file written by the harness. It carries the full reproducibility envelope: the model and quant rung, the runtime version, the chip, the unified-memory size, the macOS version, and the raw per-token timings. A number without that envelope does not count. You should finish this section able to say the project back in one sentence: <em>measure where a 32GB Mac beats an API for Gemma 4, and prove every number.</em></p>
     </div>
     <ul class="clean">
       <li><b>A model registry</b> — the five Gemma 4 variants and a downloader that checks the pulled size (<span class="inline">models/registry.yaml</span>).</li>
@@ -218,8 +218,8 @@
 
     <div class="stats">
       <div class="stat"><div class="val">5</div><div class="lab">Gemma 4 variants</div><div class="note">E2B, E4B, 12B Unified, 26B A4B, 31B</div></div>
-      <div class="stat"><div class="val">273 GB/s</div><div class="lab">M4 Pro bandwidth</div><div class="note">the rate single-stream decode tracks [C4]</div></div>
-      <div class="stat"><div class="val">24 GB</div><div class="lab">unified memory</div><div class="note">the budget each rung fits, or does not</div></div>
+      <div class="stat"><div class="val">170 GB/s</div><div class="lab">M6 bandwidth</div><div class="note">the rate single-stream decode tracks [C21]</div></div>
+      <div class="stat"><div class="val">32 GB</div><div class="lab">unified memory</div><div class="note">the budget each rung fits, or does not</div></div>
       <div class="stat"><div class="val">2&#8202;&rarr;&#8202;1&#8202;&rarr;&#8202;0.5</div><div class="lab">bytes per parameter</div><div class="note">the ladder: BF16, 8-bit, 4-bit</div></div>
     </div>
   </div>
@@ -231,8 +231,8 @@
     <div class="lede">
       <p class="eyebrow">Why it matters</p>
       <h2><span class="soft">Single-stream speed is</span> a memory problem</h2>
-      <p>At batch 1, decoding one token means reading the model's weights out of memory once. So single-stream speed tracks memory bandwidth far more than it tracks raw compute. A Mac helps here because its unified memory lets the GPU read weights at full bandwidth with no copy from host to device, so it holds its own against a discrete GPU of the same VRAM for local single-stream inference. The reference machine is a 24GB Apple M4 Pro at 273 GB/s (FACTS &sect;1, &sect;4).</p>
-      <p>That makes the local question small and concrete: which rung of the ladder fits in 24GB, and how fast does it read? The roofline tells you the ceiling; the harness tells you the floor; the gap between them is the efficiency story you can tell without inventing a number. Knowing that gap is what lets you decide, honestly, when to keep a workload on the machine and when the API wins.</p>
+      <p>At batch 1, decoding one token means reading the model's weights out of memory once. So single-stream speed tracks memory bandwidth far more than it tracks raw compute. A Mac helps here because its unified memory lets the GPU read weights at full bandwidth with no copy from host to device, so it holds its own against a discrete GPU of the same VRAM for local single-stream inference. The reference machine is a 32GB Apple M6 at 170 GB/s (FACTS &sect;1, &sect;4).</p>
+      <p>That makes the local question small and concrete: which rung of the ladder fits in 32GB, and how fast does it read? The roofline tells you the ceiling; the harness tells you the floor; the gap between them is the efficiency story you can tell without inventing a number. Knowing that gap is what lets you decide, honestly, when to keep a workload on the machine and when the API wins.</p>
     </div>
   </div>
 </section>
@@ -243,7 +243,7 @@
     <div class="lede">
       <p class="eyebrow">How you'll build it, step by step</p>
       <h2><span class="soft">Six steps,</span> top to bottom</h2>
-      <p>Follow these in order for one variant. Start with E4B — it fits 24GB at every rung, so nothing spills while you learn the flow.</p>
+      <p>Follow these in order for one variant. Start with E4B — it fits 32GB at every rung, so nothing spills while you learn the flow.</p>
     </div>
 
     <div class="step">
@@ -273,7 +273,7 @@
       <div>
         <h3>Build the quantization ladder</h3>
         <div class="row"><span class="k">What</span>Build all three rungs for the MLX target: full (F16), 8-bit (INT8), 4-bit (INT4).</div>
-        <div class="row"><span class="k">Why</span>Each rung halves the bytes per parameter (2, then 1, then 0.5), which is what moves a variant under the 24GB line and speeds up the read.</div>
+        <div class="row"><span class="k">Why</span>Each rung halves the bytes per parameter (2, then 1, then 0.5), which is what moves a variant under the 32GB line and speeds up the read.</div>
         <div class="row"><span class="k">How</span>One entry point builds every rung.</div>
         <span class="chip">python -m quantize.ladder --variant E4B --target mlx --rungs all</span>
       </div>
@@ -411,7 +411,7 @@
       </div>
       <div class="card">
         <h3 style="font-size:19px;margin-bottom:10px">Weights fitting is not the run fitting</h3>
-        <p style="margin-bottom:0">The memory table is weights only. The KV cache grows with context and concurrency and adds to the ceiling, so a long context or several concurrent users can push a 4-bit 31B past 24GB. The harness reads <span class="inline">n_layers</span>, <span class="inline">n_kv_heads</span>, and <span class="inline">head_dim</span> from each config and reports the real peak and the spill point.</p>
+        <p style="margin-bottom:0">The memory table is weights only. The KV cache grows with context and concurrency and adds to the ceiling, so a long context or several concurrent users can push an 8-bit 26B A4B (~25 GB of weights) past 32GB. The harness reads <span class="inline">n_layers</span>, <span class="inline">n_kv_heads</span>, and <span class="inline">head_dim</span> from each config and reports the real peak and the spill point.</p>
       </div>
       <div class="card">
         <h3 style="font-size:19px;margin-bottom:10px">The roofline is a ceiling, not a result</h3>
@@ -448,17 +448,18 @@
     <div class="lede">
       <p class="eyebrow">References</p>
       <h2><span class="soft">Every cited fact</span> keeps its source</h2>
-      <p>Full sources and read dates are in <a href="../FACTS.md">FACTS.md</a>. Model, hardware, and quantization facts read 2026-07-24; all prices read 2026-07-24. Prices and leaderboard scores drift, so re-check them against FACTS &sect;7 and &sect;3 before any surface that quotes them goes public.</p>
+      <p>Full sources and read dates are in <a href="../FACTS.md">FACTS.md</a>. M6 hardware facts, API prices and the Gemma 4 lineup read 2026-12-14; historical M4 and quantization facts read 2026-07-24. Prices and leaderboard scores drift, so re-check them against FACTS &sect;7 and &sect;3 before any surface that quotes them goes public.</p>
     </div>
     <ul class="cites">
       <li><span class="id">[C1]</span> Gemma 4 model card, Google AI for Developers &mdash; <a href="https://ai.google.dev/gemma/docs/core/model_card_4">ai.google.dev/gemma/docs/core/model_card_4</a></li>
       <li><span class="id">[C2]</span> google/gemma-4-26B-A4B, Hugging Face &mdash; <a href="https://huggingface.co/google/gemma-4-26B-A4B">huggingface.co/google/gemma-4-26B-A4B</a></li>
       <li><span class="id">[C3]</span> Gemma (language model), Wikipedia (release-date coverage, secondary) &mdash; <a href="https://en.wikipedia.org/wiki/Gemma_(language_model)">en.wikipedia.org/wiki/Gemma_(language_model)</a></li>
-      <li><span class="id">[C4]</span> Apple introduces M4 Pro and M4 Max, Apple Newsroom (Oct 2024) &mdash; <a href="https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/">apple.com/newsroom</a></li>
+      <li><span class="id">[C21]</span> MacBook Pro 14-inch (M6) Technical Specifications, Apple (read 2026-12-14) &mdash; <a href="https://www.apple.com/macbook-pro/liquid-retina-xdr-display/specs/">apple.com/macbook-pro specs</a></li>
+      <li><span class="id">[C4]</span> Apple introduces M4 Pro and M4 Max, Apple Newsroom (Oct 2024) &mdash; <a href="https://www.apple.com/newsroom/2024/10/apple-introduces-m4-pro-and-m4-max/">apple.com/newsroom</a> <!-- historical --></li>
       <li><span class="id">[C5]</span> Gemma 3 model card, Google AI for Developers &mdash; <a href="https://ai.google.dev/gemma/docs/core/model_card_3">ai.google.dev/gemma/docs/core/model_card_3</a></li>
       <li><span class="id">[C6]</span> Welcome Gemma 3, Hugging Face blog &mdash; <a href="https://huggingface.co/blog/gemma3">huggingface.co/blog/gemma3</a></li>
-      <li><span class="id">[C7]</span> MacBook Pro (14-inch, M4 Pro or M4 Max, 2024) tech specs, Apple Support &mdash; <a href="https://support.apple.com/en-us/121553">support.apple.com/en-us/121553</a></li>
-      <li><span class="id">[C8]</span> Apple M4, Wikipedia (bandwidth table) &mdash; <a href="https://en.wikipedia.org/wiki/Apple_M4">en.wikipedia.org/wiki/Apple_M4</a></li>
+      <li><span class="id">[C7]</span> MacBook Pro (14-inch, M4 Pro or M4 Max, 2024) tech specs, Apple Support &mdash; <a href="https://support.apple.com/en-us/121553">support.apple.com/en-us/121553</a> <!-- historical --></li>
+      <li><span class="id">[C8]</span> Apple M4, Wikipedia (bandwidth table) &mdash; <a href="https://en.wikipedia.org/wiki/Apple_M4">en.wikipedia.org/wiki/Apple_M4</a> <!-- historical --></li>
       <li><span class="id">[C9]</span> NVIDIA Hopper: H100 and FP8 support, Lambda &mdash; <a href="https://lambda.ai/blog/nvidia-hopper-h100-and-fp8-support">lambda.ai/blog</a></li>
       <li><span class="id">[C10]</span> FP8 W8A8, vLLM docs &mdash; <a href="https://docs.vllm.ai/en/latest/quantization/fp8.html">docs.vllm.ai</a></li>
       <li><span class="id">[C11]</span> Explore large language models on Apple silicon with MLX, WWDC25 &mdash; <a href="https://developer.apple.com/videos/play/wwdc2025/298/">developer.apple.com/videos</a></li>
@@ -479,7 +480,7 @@
 <footer>
   <div class="wrap">
     <p class="mark">Vizuara <span>·</span> Inference capstone <span>·</span> Gemma 4, fully local</p>
-    <p style="margin-top:10px"><a href="https://github.com/VizuaraAI/capstone-gemma-4-local">github.com/VizuaraAI/capstone-gemma-4-local</a> &middot; pinned facts in <a href="../FACTS.md">FACTS.md</a></p>
+    <p style="margin-top:10px"><a href="https://github.com/sourav-dhar/gemma-4-local-m6">github.com/sourav-dhar/gemma-4-local-m6</a> &middot; built on the <a href="https://github.com/VizuaraAI/capstone-gemma-4-local">Vizuara AI Labs starter</a> &middot; pinned facts in <a href="../FACTS.md">FACTS.md</a></p>
     <p style="margin-top:10px">Apache 2.0, matching the license of the Gemma 4 weights.</p>
   </div>
 </footer>

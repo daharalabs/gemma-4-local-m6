@@ -21,12 +21,12 @@ bytes_per_param:
   four_bit: 0.5  # INT4 (MLX) / Q4_K_M (GGUF) / AWQ / GPTQ
 
 reference_machine:
-  name: "Apple M4 Pro, 24GB unified memory"
-  unified_memory_gb: 24
-  memory_bandwidth_gb_s: 273   # FACTS §4 [C4]
+  name: "Apple M6, 32GB unified memory"
+  unified_memory_gb: 32
+  memory_bandwidth_gb_s: 170   # FACTS §4 [C21]
   note: >
-    24GB is the entry unified-memory configuration of the base M4 Pro. Decode at
-    batch 1 is memory-bandwidth bound, so 273 GB/s is the number that sets the
+    Apple publishes 170 GB/s for the M6 with 24 or 32 GB (153 GB/s for 16GB). Decode at
+    batch 1 is memory-bandwidth bound, so 170 GB/s is the number that sets the
     single-stream ceiling (FACTS §8).
 
 variants:
@@ -105,12 +105,12 @@ variants:
     n_kv_heads: from_config
     head_dim: from_config
 
-# The subset a 24GB machine can hold by weight memory alone (FACTS §1, §6). This is
+# The subset a 32GB machine can hold by weight memory alone (FACTS §1, §6). This is
 # weights only; the KV cache and runtime overhead lower the real ceiling, which the
-# harness measures.
-fits_in_24gb_weights_only:
+# harness measures. "Tight" entries are hypotheses the harness confirms, never asserted.
+fits_in_32gb_weights_only:
   E2B: [full, eight_bit, four_bit]
   E4B: [full, eight_bit, four_bit]
-  "12B": [eight_bit, four_bit]        # BF16 ~24GB, no room once overhead is added
-  26B-A4B: [four_bit]                 # ~12.6GB at 4-bit; remember it is total, not active
-  "31B": [four_bit]                   # ~15.4GB at 4-bit, tight once the KV cache grows
+  "12B": [full, eight_bit, four_bit]  # BF16 ~24 GB: tight, expect spill
+  26B-A4B: [eight_bit, four_bit]      # ~25GB at 8-bit (tight), ~12.6GB at 4-bit; total, not active
+  "31B": [four_bit]                   # ~15.4GB at 4-bit; 8-bit ~31GB does not fit

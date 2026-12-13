@@ -45,7 +45,7 @@ for RUNG in full eight_bit four_bit; do
   fi
 
   if [ ! -e "$MODEL" ]; then
-    echo ">> skipping $RUNG: $MODEL not built (a large rung may not fit 24GB; that is expected)"
+    echo ">> skipping $RUNG: $MODEL not built (a large rung may not fit 32GB; that is expected)"
     continue
   fi
 

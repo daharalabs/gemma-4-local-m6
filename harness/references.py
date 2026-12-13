@@ -61,7 +61,7 @@ def bandwidth_for(chip: str, memory_gb: int | None) -> int | None:
     """Published bandwidth for a detected chip name and memory size, else ``None``.
 
     Only the plain M6 is looked up (by memory size); FACTS §4 [C21] publishes no other M6
-    part, so "M6 Pro" or "M6 Max" get ``None``. The M4 rows above are comparison data, not
+    part, so "M6 Pro" or "M6 Max" get ``None``. The other rows above are comparison data, not
     detection targets. ``None`` means "unknown", never "zero" or a guess.
     """
     if memory_gb is None or not re.fullmatch(r"(Apple )?M6", chip.strip()):
@@ -70,8 +70,8 @@ def bandwidth_for(chip: str, memory_gb: int | None) -> int | None:
 
 
 # The reference device this whole project is written against (FACTS §1, §4).
-REFERENCE_CHIP = "M4 Pro"
-REFERENCE_UNIFIED_MEMORY_GB = 24
+REFERENCE_CHIP = "M6 (24 or 32 GB)"
+REFERENCE_UNIFIED_MEMORY_GB = 32
 
 
 @dataclass(frozen=True)
