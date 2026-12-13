@@ -141,9 +141,10 @@ specs) [C4][C7][C8]:
 | M4 Max (16-core CPU / 40-core GPU) <!-- historical --> | 128GB | 546 GB/s |
 | M4 Max (14-core CPU / 32-core GPU, binned) <!-- historical --> | 128GB | 410 GB/s |
 
-The reference 24GB machine is an M4 Pro at **273 GB/s**. Unified memory means the GPU reads
+The reference machine is the 32GB M6 at **170 GB/s** [C21]. Unified memory means the GPU reads
 model weights at that full bandwidth with no host-to-device copy — this is why a Mac punches
-above a discrete GPU of the same VRAM for single-stream local inference.
+above a discrete GPU of the same VRAM for single-stream local inference. (The earlier 24GB
+M4 Pro reference, at 273 GB/s, is kept only as historical comparison.) <!-- historical -->
 
 **NVIDIA (the FP8 and API-cost comparison point).** FP8 is a hardware-native format on NVIDIA
 GPUs of compute capability ≥ 8.9 (Ada Lovelace, Hopper); Blackwell adds FP4 and the MX
