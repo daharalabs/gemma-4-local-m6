@@ -61,6 +61,8 @@ def detect_hardware(runner: Runner = sysctl) -> Hardware:
 def resolve_bandwidth(override: int | None, runner: Runner = sysctl) -> int:
     """The override if given, else the detected figure; refuse rather than guess."""
     if override is not None:
+        if override <= 0:
+            raise BandwidthUnknownError(f"--bandwidth-gb-s must be positive, got {override}")
         return override
     hw = detect_hardware(runner)
     if hw.bandwidth_gb_s is None:

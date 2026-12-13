@@ -103,6 +103,13 @@ def run_bench(args: argparse.Namespace) -> Report:
     else:
         runtime = load_runtime("mlx")
 
+    try:
+        return _measure(args, spec, params_b, runtime)
+    finally:
+        runtime.close()  # also on a failed envelope check, so a spawned server never leaks
+
+
+def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> Report:
     # Cold start: loading weights off disk into (unified) memory, timed once.
     cold_start_s = runtime.load(args.model)
 
@@ -217,7 +224,6 @@ def run_bench(args: argparse.Namespace) -> Report:
             else "assumed via --power-watts (not measured)"
         )
 
-    runtime.close()
     return report
 
 

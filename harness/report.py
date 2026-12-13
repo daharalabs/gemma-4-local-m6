@@ -70,6 +70,12 @@ def capture_env(
     if bandwidth is None:
         for w in hw.warnings:
             warnings.warn(w, stacklevel=2)
+    elif hw.bandwidth_gb_s is not None and bandwidth != hw.bandwidth_gb_s:
+        warnings.warn(
+            f"--bandwidth-gb-s {bandwidth} overrides the published {hw.bandwidth_gb_s} GB/s "
+            f"for {hw.chip} (FACTS §4); the roofline will use the override",
+            stacklevel=2,
+        )
 
     mac_ver = platform.mac_ver()[0]
     os_str = f"macOS {mac_ver}" if mac_ver else f"{platform.system()} {platform.release()}"

@@ -60,12 +60,26 @@ def test_failed_sysctl_never_raises():
 
 
 def test_m4_is_not_given_a_bandwidth_by_memory_size():
+    # historical comparison chip: detection must not look it up
     assert bandwidth_for("Apple M4 Pro", 24) is None
 
 
 def test_bandwidth_for_matches_the_word_m6_only():
     assert bandwidth_for("Apple M60", 32) is None
     assert bandwidth_for("Apple M6", 32) == 170
+
+
+@pytest.mark.parametrize("chip", ["Apple M6 Pro", "Apple M6 Max", "Apple M6 Ultra"])
+def test_unpublished_m6_variants_get_none_and_a_warning(chip):
+    hw = detect_hardware(_runner(chip, 32 * GIB))
+    assert hw.bandwidth_gb_s is None
+    assert len(hw.warnings) == 1 and chip in hw.warnings[0]
+
+
+@pytest.mark.parametrize("bad", [0, -170])
+def test_non_positive_override_is_refused(bad):
+    with pytest.raises(BandwidthUnknownError, match="positive"):
+        resolve_bandwidth(bad, _runner("Apple M6", 32 * GIB))
 
 
 def test_override_wins_over_detection():

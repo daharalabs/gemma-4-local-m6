@@ -105,5 +105,11 @@ def test_capture_env_detects_m6_bandwidth():
 
 
 def test_capture_env_override_wins():
-    env = capture_env("mlx-lm", "0.1", bandwidth_override=99, runner=_canned)
+    with pytest.warns(UserWarning):
+        env = capture_env("mlx-lm", "0.1", bandwidth_override=99, runner=_canned)
     assert env.memory_bandwidth_gb_s == 99
+
+
+def test_override_that_differs_from_published_warns():
+    with pytest.warns(UserWarning, match="overrides the published 170"):
+        capture_env("mlx-lm", "0.1", bandwidth_override=99, runner=_canned)
