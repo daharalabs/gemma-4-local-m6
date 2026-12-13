@@ -25,10 +25,11 @@ import os
 import statistics
 from dataclasses import dataclass
 
-from models import get_variant, reference_bandwidth_gb_s
+from models import get_variant
 
 from .concurrency import find_max_users
 from .cost import compute_crossover
+from .hardware import BandwidthUnknownError, resolve_bandwidth
 from .memory import MemorySampler
 from .power import PowerSampler
 from .references import BYTES_PER_PARAM
@@ -84,6 +85,12 @@ def run_bench(args: argparse.Namespace) -> Report:
     spec = get_variant(args.variant)
     params_b = spec["params_total_b"]
 
+    # Refuse before the long measurement if the roofline would have no bandwidth.
+    try:
+        resolve_bandwidth(args.bandwidth_gb_s)
+    except BandwidthUnknownError as exc:
+        raise SystemExit(str(exc)) from exc
+
     # Build the runtime.
     if args.runtime.lower().startswith("llama") or args.runtime == "gguf":
         runtime = load_runtime(
@@ -96,6 +103,13 @@ def run_bench(args: argparse.Namespace) -> Report:
     else:
         runtime = load_runtime("mlx")
 
+    try:
+        return _measure(args, spec, params_b, runtime)
+    finally:
+        runtime.close()  # also on a failed envelope check, so a spawned server never leaks
+
+
+def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> Report:
     # Cold start: loading weights off disk into (unified) memory, timed once.
     cold_start_s = runtime.load(args.model)
 
@@ -128,13 +142,10 @@ def run_bench(args: argparse.Namespace) -> Report:
         runtime=runtime.name,
         runtime_version=runtime.version(),
         power_source=power_reading.source if power_reading.avg_watts is not None else None,
+        bandwidth_override=args.bandwidth_gb_s,
     )
-    if env.memory_bandwidth_gb_s is None:
-        # Fall back to the registry's reference bandwidth, but only for the roofline;
-        # the envelope still records that the chip's bandwidth was not auto-detected.
-        bandwidth = reference_bandwidth_gb_s()
-    else:
-        bandwidth = env.memory_bandwidth_gb_s
+    env.validate(require_bandwidth=True)
+    bandwidth = env.memory_bandwidth_gb_s
 
     report = Report(env=env)
     common = dict(
@@ -213,7 +224,6 @@ def run_bench(args: argparse.Namespace) -> Report:
             else "assumed via --power-watts (not measured)"
         )
 
-    runtime.close()
     return report
 
 
@@ -254,6 +264,12 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=24.0,
         help="The spill line (default the 24GB reference).",
+    )
+    p.add_argument(
+        "--bandwidth-gb-s",
+        type=int,
+        default=None,
+        help="Memory bandwidth for the roofline when it cannot be detected (FACTS §4).",
     )
     # concurrency
     p.add_argument(

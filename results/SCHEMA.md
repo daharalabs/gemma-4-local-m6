@@ -10,7 +10,7 @@ not ship.
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "written_at": "2026-07-24T12:00:00Z",
   "env": { ... },        // the reproducibility envelope, see below
   "runs": [ { ... } ],   // one entry per (model, quant, runtime, metric) measurement
@@ -25,11 +25,11 @@ not ship.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `chip` | yes | e.g. `"Apple M4 Pro"`. The device the run happened on. |
+| `chip` | yes | e.g. `"Apple M6"`. The device the run happened on. |
 | `runtime` | yes | `"mlx-lm"` or `"llama.cpp"`. |
 | `runtime_version` | yes | The resolved version or git commit of that runtime. |
-| `unified_memory_gb` | recommended | e.g. `24`. |
-| `memory_bandwidth_gb_s` | recommended | e.g. `273` for the M4 Pro (FACTS §4). |
+| `unified_memory_gb` | recommended | e.g. `32`. |
+| `memory_bandwidth_gb_s` | recommended | e.g. `170` for the M6 with 24 or 32 GB (FACTS §4 [C21]). `null` when the chip and memory size are not in FACTS §4 and no `--bandwidth-gb-s` was given; a roofline then refuses to run. |
 | `os` | recommended | e.g. `"macOS 15.5"`. |
 | `python` | recommended | Interpreter version. |
 | `power_source` | optional | `"powermetrics"` if wall/GPU power was read, else `null`. |
@@ -72,3 +72,10 @@ A small block that names, for the reader, which numbers came from where:
   "derived":   ["everything in derived[] is arithmetic on a published or measured value; a ceiling or an estimate, not an observation"]
 }
 ```
+
+## Changelog
+
+- **1.0 → 1.1:** `memory_bandwidth_gb_s` is detected from the chip and memory size (M6: 16 GB = 153,
+  24/32 GB = 170, FACTS §4 [C21]) or taken from `--bandwidth-gb-s`, and may be `null`; the run
+  refuses a roofline without it. `unified_memory_gb` is now GiB-based (a 32 GB Mac reads 32, not 34).
+  No result files existed under 1.0, so nothing was migrated.
