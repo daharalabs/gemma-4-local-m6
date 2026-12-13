@@ -1,0 +1,25 @@
+name: Feature
+description: One deliverable in a milestone (one issue = one PR)
+labels: ["type:feat"]
+body:
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone
+      description: For example "S4 Runtime layer"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: One sentence a reviewer can check.
+    validations:
+      required: true
+  - type: textarea
+    id: test-plan
+    attributes:
+      label: Test plan (layers)
+      description: Which of unit / integration / e2e / regression, and what each asserts.
+    validations:
+      required: true
