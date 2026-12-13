@@ -1,0 +1,31 @@
+name: Bug
+description: Something is wrong or a number cannot be traced to a results file
+labels: ["type:fix"]
+body:
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone
+      description: Where this should be fixed, for example "S2 M6 retarget"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and the command that shows it
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: What "fixed" means, as one checkable sentence.
+    validations:
+      required: true
+  - type: textarea
+    id: test-plan
+    attributes:
+      label: Test plan (layers)
+      description: The regression test that fails now and passes after the fix.
+    validations:
+      required: true
