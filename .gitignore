@@ -11,6 +11,8 @@ env/
 
 # Environment and secrets — never commit these
 .env
+.env.*
+!.env.example
 *.key
 *.token
 
