@@ -83,7 +83,13 @@ def plot_tps_vs_ceiling(data: list[dict], out_path: str) -> str | None:
         return None
     x = range(len(labels))
     fig, ax = plt.subplots(figsize=(7, 4))
-    ax.bar([i - 0.2 for i in x], ceiling, width=0.4, label="roofline ceiling (derived)", color="#C0C0C0")
+    ax.bar(
+        [i - 0.2 for i in x],
+        ceiling,
+        width=0.4,
+        label="roofline ceiling (derived)",
+        color="#C0C0C0",
+    )
     ax.bar([i + 0.2 for i in x], measured, width=0.4, label="measured", color="#55A868")
     ax.set_xticks(list(x))
     ax.set_xticklabels(labels, rotation=20, ha="right")
@@ -117,7 +123,13 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
     xs = [max_n * i / 100 for i in range(101)]
 
     local_ys = [machine + n * local_per_token for n in xs]
-    ax.plot([x / 1e6 for x in xs], local_ys, label="local (machine + electricity)", color="#55A868", lw=2)
+    ax.plot(
+        [x / 1e6 for x in xs],
+        local_ys,
+        label="local (machine + electricity)",
+        color="#55A868",
+        lw=2,
+    )
 
     for row in cost["vs_api"]:
         api_per_token = row["api_output_usd_per_1m"] / 1_000_000
@@ -138,7 +150,9 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("results", nargs="+", help="One or more results.json paths or globs.")
     p.add_argument("--out-dir", default="analysis")
     args = p.parse_args(argv)

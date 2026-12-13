@@ -8,7 +8,8 @@ Q8_0 is symmetric 8-bit and near-lossless; Q4_K_M is ~4.5 bits per weight, the c
 Point ``LLAMA_CPP_DIR`` at a built llama.cpp checkout so this script can find
 ``convert_hf_to_gguf.py`` and ``llama-quantize``; otherwise they must be on PATH.
 
-    python -m quantize.gguf_convert --hf-path ./models/weights/E4B --type Q4_K_M --out ./models/build/E4B-Q4_K_M.gguf
+    python -m quantize.gguf_convert --hf-path ./models/weights/E4B --type Q4_K_M \\
+        --out ./models/build/E4B-Q4_K_M.gguf
 """
 
 from __future__ import annotations
@@ -74,8 +75,12 @@ def build(hf_path: str, out_path: str, qtype: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--hf-path", required=True, help="Local HF checkpoint (from models/download.py).")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--hf-path", required=True, help="Local HF checkpoint (from models/download.py)."
+    )
     p.add_argument("--type", default="Q4_K_M", choices=GGUF_TYPES, help="Target GGUF quant type.")
     p.add_argument("--out", required=True, help="Output .gguf path.")
     args = p.parse_args(argv)

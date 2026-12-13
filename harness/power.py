@@ -54,7 +54,7 @@ class PowerSampler:
             if m:
                 self._watts.append(float(m.group(1)) / 1000.0)  # mW -> W
 
-    def __enter__(self) -> "PowerSampler":
+    def __enter__(self) -> PowerSampler:
         if shutil.which("powermetrics") is None:
             return self
         cmd = [
@@ -88,7 +88,9 @@ class PowerSampler:
         if not self._watts:
             return PowerReading(avg_watts=None, samples=0, source=self._source)
         avg = sum(self._watts) / len(self._watts)
-        return PowerReading(avg_watts=round(avg, 2), samples=len(self._watts), source="powermetrics")
+        return PowerReading(
+            avg_watts=round(avg, 2), samples=len(self._watts), source="powermetrics"
+        )
 
 
 def read_power_watts(duration_s: float = 5.0, interval_ms: int = 500) -> PowerReading:

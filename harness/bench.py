@@ -108,7 +108,7 @@ def run_bench(args: argparse.Namespace) -> Report:
     first_raw: list[float] | None = None
 
     with PowerSampler() as power, MemorySampler(limit_gb=args.memory_limit_gb) as mem:
-        for i in range(args.iters):
+        for _ in range(args.iters):
             res = runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
             tpots.append(res.tpot_ms(warmup=args.warmup))
             ttfts.append(res.ttft_ms)
@@ -151,8 +151,11 @@ def run_bench(args: argparse.Namespace) -> Report:
                        stdev=round(ttft.stdev, 3), n_iters=ttft.n))
     report.add_run(Run(**common, metric="tokens_per_sec", value=round(tps.mean, 3),
                        stdev=round(tps.stdev, 3), n_iters=tps.n))
-    report.add_run(Run(**common, metric="cold_start_s", value=round(cold_start_s or float("nan"), 3),
-                       n_iters=1))
+    report.add_run(
+        Run(
+            **common, metric="cold_start_s", value=round(cold_start_s or float("nan"), 3), n_iters=1
+        )
+    )
     report.add_run(Run(**common, metric="peak_rss_gb", value=mem_reading.peak_rss_gb, n_iters=1))
 
     # Optional concurrency ramp (meaningful against the batching server path).
@@ -215,33 +218,77 @@ def run_bench(args: argparse.Namespace) -> Report:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--model", required=True, help="Path to the built model dir (MLX) or .gguf file, or a HF dir.")
-    p.add_argument("--variant", required=True, help="Registry key of the variant, e.g. E4B / 12B / 26B-A4B / 31B.")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--model",
+        required=True,
+        help="Path to the built model dir (MLX) or .gguf file, or a HF dir.",
+    )
+    p.add_argument(
+        "--variant",
+        required=True,
+        help="Registry key of the variant, e.g. E4B / 12B / 26B-A4B / 31B.",
+    )
     p.add_argument("--runtime", default="mlx", help="'mlx' (Apple Silicon) or 'llamacpp' (GGUF).")
     p.add_argument("--quant", default="four_bit", choices=list(BYTES_PER_PARAM),
                    help="Rung: full / eight_bit / four_bit.")
     p.add_argument("--quant-detail", default="mlx-int4",
                    help="Concrete format for the record, e.g. mlx-int4, Q4_K_M, Q8_0.")
-    p.add_argument("--prompt", default="Explain, in one paragraph, why batch-1 decode is memory-bandwidth bound.",
-                   help="The prompt to decode.")
+    p.add_argument(
+        "--prompt",
+        default="Explain, in one paragraph, why batch-1 decode is memory-bandwidth bound.",
+        help="The prompt to decode.",
+    )
     p.add_argument("--max-tokens", type=int, default=128)
-    p.add_argument("--iters", type=int, default=5, help="Generations to average over (variance is reported).")
-    p.add_argument("--warmup", type=int, default=1, help="Leading tokens dropped from the TPOT median.")
+    p.add_argument(
+        "--iters", type=int, default=5, help="Generations to average over (variance is reported)."
+    )
+    p.add_argument(
+        "--warmup", type=int, default=1, help="Leading tokens dropped from the TPOT median."
+    )
     p.add_argument("--context", type=int, default=4096)
-    p.add_argument("--memory-limit-gb", type=float, default=24.0, help="The spill line (default the 24GB reference).")
+    p.add_argument(
+        "--memory-limit-gb",
+        type=float,
+        default=24.0,
+        help="The spill line (default the 24GB reference).",
+    )
     # concurrency
-    p.add_argument("--concurrency", action="store_true", help="Also ramp concurrency (use the server path).")
-    p.add_argument("--budget-ms", type=float, default=50.0, help="p95 ms/token budget for the concurrency ramp.")
+    p.add_argument(
+        "--concurrency", action="store_true", help="Also ramp concurrency (use the server path)."
+    )
+    p.add_argument(
+        "--budget-ms",
+        type=float,
+        default=50.0,
+        help="p95 ms/token budget for the concurrency ramp.",
+    )
     # cost
-    p.add_argument("--electricity-rate", type=float, default=0.30, help="$/kWh for the cost crossover.")
-    p.add_argument("--machine-cost", type=float, default=1999.0, help="Machine cost attributed to the workload, USD.")
-    p.add_argument("--power-watts", type=float, default=None,
-                   help="Fallback power if powermetrics is unavailable. Marked 'assumed', not measured.")
+    p.add_argument(
+        "--electricity-rate", type=float, default=0.30, help="$/kWh for the cost crossover."
+    )
+    p.add_argument(
+        "--machine-cost",
+        type=float,
+        default=1999.0,
+        help="Machine cost attributed to the workload, USD.",
+    )
+    p.add_argument(
+        "--power-watts",
+        type=float,
+        default=None,
+        help="Fallback power if powermetrics is unavailable. Marked 'assumed', not measured.",
+    )
     # llama.cpp
     p.add_argument("--llama-server-url", default=os.environ.get("LLAMA_SERVER_URL"),
                    help="A running llama-server for the GGUF path.")
-    p.add_argument("--spawn-server", action="store_true", help="Spawn llama-server from --model (a .gguf file).")
+    p.add_argument(
+        "--spawn-server",
+        action="store_true",
+        help="Spawn llama-server from --model (a .gguf file).",
+    )
     # output
     p.add_argument("--out", default="results/results.json", help="Where to write results.json.")
     args = p.parse_args(argv)

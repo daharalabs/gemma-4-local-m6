@@ -47,7 +47,9 @@ def test_only_moe_id_is_marked_verified():
     assert reg["variants"]["26B-A4B"]["verified"] is True
     for name, spec in reg["variants"].items():
         if name != "26B-A4B":
-            assert spec["verified"] is False, f"{name} should be marked unverified until confirmed on HF"
+            assert spec["verified"] is False, (
+                f"{name} should be marked unverified until confirmed on HF"
+            )
 
 
 def test_bytes_per_param_ladder():

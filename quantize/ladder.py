@@ -64,12 +64,16 @@ def build_rung(variant: str, target: str, rung: str, hf_path: str | None, build_
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--variant", required=True, help="Registry key, e.g. E4B / 12B / 26B-A4B / 31B.")
     p.add_argument("--target", default="mlx", choices=("mlx", "gguf"))
     p.add_argument("--rungs", default="four_bit",
                    help="Comma list of rungs (full,eight_bit,four_bit) or 'all'.")
-    p.add_argument("--hf-path", default=None, help="Source HF checkpoint (default $MODEL_DIR/<variant>).")
+    p.add_argument(
+        "--hf-path", default=None, help="Source HF checkpoint (default $MODEL_DIR/<variant>)."
+    )
     p.add_argument("--build-dir", default=os.environ.get("BUILD_DIR", "./models/build"))
     args = p.parse_args(argv)
 

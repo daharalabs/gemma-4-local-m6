@@ -41,7 +41,9 @@ def test_unknown_rung_raises():
 def test_kv_cache_formula():
     # FACTS §6: kv = 2 x n_layers x n_kv_heads x head_dim x seq_len x bytes x batch.
     # A concrete check with round numbers: 2*30*8*256*1024*2*1 bytes.
-    got = kv_cache_bytes(n_layers=30, n_kv_heads=8, head_dim=256, seq_len=1024, bytes_per_elem=2, batch=1)
+    got = kv_cache_bytes(
+        n_layers=30, n_kv_heads=8, head_dim=256, seq_len=1024, bytes_per_elem=2, batch=1
+    )
     assert got == 2 * 30 * 8 * 256 * 1024 * 2 * 1
 
 

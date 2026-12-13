@@ -45,14 +45,22 @@ def verdict(data: dict) -> str:
     conc = runs.get("max_concurrent_users", {}).get("value")
     lines.append("Latency")
     if ttft is not None and tpot is not None:
-        lines.append(f"  Measured TTFT {ttft:.1f} ms, TPOT {tpot:.1f} ms, {tps:.1f} tok/s single stream.")
-        lines.append("  On a short single-stream request there is no network round trip, so this is")
-        lines.append("  the whole latency. An API adds its round trip on top of its own decode time.")
+        lines.append(
+            f"  Measured TTFT {ttft:.1f} ms, TPOT {tpot:.1f} ms, {tps:.1f} tok/s single stream."
+        )
+        lines.append(
+            "  On a short single-stream request there is no network round trip, so this is"
+        )
+        lines.append(
+            "  the whole latency. An API adds its round trip on top of its own decode time."
+        )
     else:
         lines.append("  (no latency run in this file; run: python -m harness.bench ...)")
     if conc is not None:
         budget = derived.get("concurrency", {}).get("budget_ms_per_token")
-        lines.append(f"  Held {int(conc)} concurrent users under the {budget} ms/token budget; above that,")
+        lines.append(
+            f"  Held {int(conc)} concurrent users under the {budget} ms/token budget; above that,"
+        )
         lines.append("  batched API serving is where throughput wins.")
     lines.append("")
 
@@ -72,13 +80,21 @@ def verdict(data: dict) -> str:
         for row in cost.get("vs_api", []):
             n = row.get("breakeven_output_tokens")
             if n is None:
-                lines.append(f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, read {row['read_date']}): "
-                             "local does not win on cost alone; the case rests on latency or privacy.")
+                lines.append(
+                    f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, "
+                    f"read {row['read_date']}): "
+                    "local does not win on cost alone; the case rests on latency or privacy."
+                )
             else:
-                lines.append(f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, read {row['read_date']}): "
-                             f"local wins above {n:,} output tokens.")
+                lines.append(
+                    f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, "
+                    f"read {row['read_date']}): "
+                    f"local wins above {n:,} output tokens."
+                )
     else:
-        lines.append("  (no cost crossover in this file: pass a measured --power-watts or run where")
+        lines.append(
+            "  (no cost crossover in this file: pass a measured --power-watts or run where"
+        )
         lines.append("  powermetrics is available, so the crossover uses a real power figure.)")
     lines.append("")
 
@@ -89,15 +105,24 @@ def verdict(data: dict) -> str:
         if ceiling:
             frac = 100.0 * tps / ceiling
             lines.append("Efficiency")
-            lines.append(f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s roofline ceiling "
-                         f"({frac:.0f}% of the ceiling; {rl.get('basis','')}).")
-            lines.append("  The ceiling is derived from bandwidth; the gap is real overhead, not a target to fake.")
+            lines.append(
+                f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s roofline ceiling "
+                f"({frac:.0f}% of the ceiling; {rl.get('basis', '')})."
+            )
+            lines.append(
+                "  The ceiling is derived from bandwidth; the gap is real overhead, "
+                "not a target to fake."
+            )
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--results", default="results/results.json", help="Path to a results.json from the harness.")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--results", default="results/results.json", help="Path to a results.json from the harness."
+    )
     args = p.parse_args(argv)
     with open(args.results) as f:
         data = json.load(f)

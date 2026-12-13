@@ -34,7 +34,10 @@ def _sample_run() -> Run:
 def test_complete_report_writes(tmp_path):
     report = Report(env=_complete_env())
     report.add_run(_sample_run())
-    report.derived["roofline"] = {"tokens_per_sec_ceiling": 45.5, "label": "DERIVED (ceiling, not observed)"}
+    report.derived["roofline"] = {
+        "tokens_per_sec_ceiling": 45.5,
+        "label": "DERIVED (ceiling, not observed)",
+    }
     out = tmp_path / "results.json"
     report.write(str(out))
 

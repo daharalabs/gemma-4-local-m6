@@ -40,7 +40,9 @@ class Chip:
 CHIPS = {
     "M4 Pro": Chip("Apple M4 Pro", 64, 273, "FACTS §4 [C4]"),
     "M4 Max (40-core GPU)": Chip("Apple M4 Max (40-core GPU)", 128, 546, "FACTS §4 [C7]"),
-    "M4 Max (32-core GPU, binned)": Chip("Apple M4 Max (32-core GPU, binned)", 128, 410, "FACTS §4 [C8]"),
+    "M4 Max (32-core GPU, binned)": Chip(
+        "Apple M4 Max (32-core GPU, binned)", 128, 410, "FACTS §4 [C8]"
+    ),
 }
 
 # The reference device this whole project is written against (FACTS §1, §4).

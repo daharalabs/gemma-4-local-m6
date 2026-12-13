@@ -8,7 +8,8 @@ quality loss under a few percent at 4-bit. [C15][C16][C18]
 This runs on a CUDA machine (AutoAWQ needs a GPU). It is the export you reach for when
 you want a 4-bit checkpoint whose accuracy the quantize+eval gate can then check.
 
-    python -m quantize.awq_export --hf-path google/gemma-4-12B-it --out ./models/build/gemma-4-12B-awq
+    python -m quantize.awq_export --hf-path google/gemma-4-12B-it \\
+        --out ./models/build/gemma-4-12B-awq
 """
 
 from __future__ import annotations
@@ -41,7 +42,9 @@ def export(hf_path: str, out_path: str, group_size: int = 128) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--hf-path", required=True, help="HF checkpoint id or local path.")
     p.add_argument("--group-size", type=int, default=128)
     p.add_argument("--out", required=True, help="Output directory for the AWQ checkpoint.")

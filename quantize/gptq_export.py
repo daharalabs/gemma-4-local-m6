@@ -8,7 +8,8 @@ small quality loss and is the other common 4-bit weight-only recipe alongside AW
 
 This runs on a CUDA machine (GPTQ needs a GPU for the calibration passes).
 
-    python -m quantize.gptq_export --hf-path google/gemma-4-12B-it --out ./models/build/gemma-4-12B-gptq
+    python -m quantize.gptq_export --hf-path google/gemma-4-12B-it \\
+        --out ./models/build/gemma-4-12B-gptq
 """
 
 from __future__ import annotations
@@ -47,7 +48,9 @@ def export(hf_path: str, out_path: str, bits: int = 4, group_size: int = 128) ->
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     p.add_argument("--hf-path", required=True, help="HF checkpoint id or local path.")
     p.add_argument("--bits", type=int, default=4, choices=(3, 4))
     p.add_argument("--group-size", type=int, default=128)
