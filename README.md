@@ -227,7 +227,7 @@ reaches it, so your measured rate will sit below it. That gap is the point, not 
 | 12B | 4-bit | ~6.0 GB | ~28 tok/s ceiling | run `make bench VARIANT=12B DETAIL=mlx-int4` |
 | 12B | 8-bit | ~12.0 GB | ~14 tok/s ceiling | run `make bench VARIANT=12B QUANT=eight_bit` |
 | 26B A4B | 4-bit | ~12.6 GB total (3.8B active) | ~89 tok/s ceiling on active params | run `make bench VARIANT=26B-A4B` |
-| 31B | 4-bit | ~15.4 GB (tight) | ~11 tok/s ceiling | run `make bench VARIANT=31B DETAIL=mlx-int4` |
+| 31B | 4-bit | ~15.4 GB | ~11 tok/s ceiling | run `make bench VARIANT=31B DETAIL=mlx-int4` |
 
 The 26B A4B row is where the MoE trap shows up (FACTS §1). It reads like its 3.8B active
 budget, so its ceiling is high, but all 25.2B parameters stay resident, so its memory
