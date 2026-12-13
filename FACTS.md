@@ -119,13 +119,27 @@ reading the model's weights (plus the KV cache) out of memory once. So sustained
 tracks memory bandwidth far more than it tracks raw compute. These bandwidth figures are the
 spine of the whole analysis.
 
-**Apple Silicon** (all **[PUBLISHED]**, Apple newsroom and tech specs) [C4][C7][C8]:
+**Apple M6 — the reference chip** (**[PUBLISHED]**, Apple MacBook Pro technical specifications,
+14-inch, read 2026-12-14) [C21]. Apple lists no other M6 memory configurations:
+
+| Chip | Unified memory | Memory bandwidth |
+|---|---|---|
+| Apple M6 | 16GB | 153 GB/s |
+| Apple M6 | 24GB or 32GB | 170 GB/s |
+
+Apple's page words it as "16GB unified memory (153GB/s memory bandwidth)" and "24GB or 32GB
+unified memory (170GB/s memory bandwidth)", and gives the chip as "Up to 170GB/s memory
+bandwidth". [C21] The reference machine here has 32GB, so its published bandwidth is
+**170 GB/s**. The bandwidth is a published figure; this repo does not measure it.
+
+**Apple M4 family, historical comparison only** (**[PUBLISHED]**, Apple newsroom and tech
+specs) [C4][C7][C8]:
 
 | Chip | Max unified memory | Memory bandwidth |
 |---|---|---|
-| M4 Pro | 64GB | 273 GB/s |
-| M4 Max (16-core CPU / 40-core GPU) | 128GB | 546 GB/s |
-| M4 Max (14-core CPU / 32-core GPU, binned) | 128GB | 410 GB/s |
+| M4 Pro <!-- historical --> | 64GB | 273 GB/s |
+| M4 Max (16-core CPU / 40-core GPU) <!-- historical --> | 128GB | 546 GB/s |
+| M4 Max (14-core CPU / 32-core GPU, binned) <!-- historical --> | 128GB | 410 GB/s |
 
 The reference 24GB machine is an M4 Pro at **273 GB/s**. Unified memory means the GPU reads
 model weights at that full bandwidth with no host-to-device copy — this is why a Mac punches
@@ -209,18 +223,24 @@ Local inference trades a per-token API charge for the fixed cost of owning the m
 electricity per token. There is a break-even token volume. Below it, the API is cheaper; above
 it, local is cheaper.
 
-**API price references**, each **[PUBLISHED]** and date-stamped **read 2026-07-24**. Prices
+**API price references**, each **[PUBLISHED]** and date-stamped **read 2026-12-14**. Prices
 drift; re-check before publishing.
 
 | Model / provider | Input $/1M tok | Output $/1M tok | Source |
 |---|---|---|---|
 | Gemini 2.5 Flash-Lite (Google) | $0.10 | $0.40 | [C19] |
 | Gemini 3.1 Flash-Lite (Google) | $0.25 | $1.50 | [C19] |
-| Gemma 3 12B (DeepInfra) | $0.05 | $0.10 | [C20] |
-| Gemma 3 27B (DeepInfra) | $0.09 | $0.17 | [C20] |
+| Gemma 3 12B (DeepInfra) | $0.05 | $0.15 | [C20] |
+| Gemma 3 27B (DeepInfra) | $0.08 | $0.16 | [C20] |
 
-Note: Google reports Gemini 2.5 Flash-Lite is scheduled for retirement on 2026-10-16 [C19];
-if a chapter cites it, cite the date too.
+Re-read 2026-12-14: the two Gemini rows are unchanged (standard tier, text/image/video; audio is
+priced higher and is not used here). The DeepInfra rows moved from the 2026-07-24 read
+($0.10 out for 12B; $0.09 in and $0.17 out for 27B).
+
+Note: the 2026-07-24 read recorded that Google scheduled Gemini 2.5 Flash-Lite for retirement
+on 2026-10-16 [C19]. The 2026-12-14 read of the pricing page did not confirm any retirement
+callout for it (the tail of that page was read through a summary, not verbatim), so treat the
+retirement date as **unconfirmed** and re-check before citing it.
 
 **The crossover, stated as a formula (not a fabricated result).**
 
@@ -336,5 +356,10 @@ above the break-even volume, the API wins below it).
 - [C19] Gemini API pricing, Google AI for Developers — https://ai.google.dev/gemini-api/docs/pricing
 - [C20] Gemma 3 model pricing, DeepInfra — https://deepinfra.com/google/gemma-3-27b-it and https://deepinfra.com/google/gemma-3-12b-it
 
-*Read dates: model, hardware, and quantization facts read 2026-07-24; all prices read
-2026-07-24. Re-verify prices and any leaderboard score before a surface goes public.*
+- [C21] MacBook Pro 14-inch (M6) Technical Specifications, Apple — https://www.apple.com/macbook-pro/liquid-retina-xdr-display/specs/ (read 2026-12-14; the page shows no publication date)
+
+*Read dates: M6 hardware facts, API prices and the Gemma 4 lineup re-read 2026-12-14 (the Gemma 4
+figures were checked against the Hugging Face model card, because ai.google.dev now redirects the
+model card to a non-Google host that was not used); M4 historical rows, model and quantization
+facts otherwise as read 2026-07-24. Re-verify prices and any leaderboard score before a surface
+goes public.*
