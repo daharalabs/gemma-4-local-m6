@@ -1,71 +1,135 @@
 """The reference machine is Apple M6 / 32 GB / 170 GB/s. "M4", "273" and "24GB" may appear only
-inside a blank-line-separated paragraph that carries a historical marker (``<!-- historical -->``
-in Markdown/HTML, ``# historical`` in Python/YAML/shell). Matching is paragraph-aware, not
-line-based, because lint reflow splits sentences across lines. Meta files that name the banned
-strings in order to forbid them are skipped (``META``)."""
+where a historical marker covers them: ``<!-- historical -->`` in Markdown/HTML, ``# historical``
+(lowercase, after whitespace) in Python/YAML/shell. A marker covers its own *unit*: a list item or
+table row (with its indented continuation lines), or else the whole blank-line-separated paragraph
+(lint reflow splits sentences across lines, so prose cannot be line-based). A marker never leaks
+into a sibling list item, table row or paragraph.
+
+Only git-tracked files are scanned (so a local run sees what CI sees, and never opens downloaded
+weights, results or caches); a directory walk is the fallback outside a git checkout. Meta files
+that name the banned strings in order to forbid them are skipped (``META_FILES``/``META_DIRS``)."""
 
 from __future__ import annotations
 
-import math
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from harness.roofline import roofline
-from models import get_variant
+from harness.roofline import roofline, weight_memory_gb
+from models import get_variant, reference_bandwidth_gb_s
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# "273" must not match inside a hex SHA or a longer number, but "273GB/s" still counts.
-BANNED = re.compile(r"\bM4\b|(?<![0-9A-Za-z])273(?![0-9])|24GB")
-HISTORICAL = re.compile(r"<!--\s*historical\s*-->|#\s*historical", re.IGNORECASE)
+# M4 (not the SVG path command `d="M4 4h16"`, not inside /M4/ or an identifier); 273 only when it
+# stands alone or is followed by GB/s (not 0.273, $1,273, 273,000, 273.4, 273us, a hash segment);
+# 24GB with a left boundary (not 224GB / 1024GB).
+BANNED = re.compile(
+    r"(?<![\w/+])(?<!d=\")(?<!d=')M4\b"
+    r"|(?<![\w.,$-])273(?:\s*GB/?s|(?![\w,-]|\.\d))"
+    r"|(?<!\w)24GB"
+)
+HISTORICAL = re.compile(r"<!--\s*historical\s*-->|(?:^|\s)#[ \t]+historical\b", re.MULTILINE)
+BULLET = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
 
 SKIP_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache",
-    ".superpowers", "htmlcov", "gemma4_local.egg-info",
+    ".superpowers", ".impeccable", "htmlcov", "build", "dist", "gemma4_local.egg-info",
 }
-# Files and trees that mention the banned strings as meta-text (rules, plans, reviews).
-META = (
+MAX_BYTES = 2_000_000  # a prose/code file this large is data, not text we police
+
+# Meta-text that names the banned strings in order to forbid them (rules, plans, reviews).
+META_FILES = {
     "CLAUDE.md",
     "docs/HANDOFF.md",
     "docs/ROADMAP.md",
     "docs/review-prompt.md",
-    "docs/superpowers/",
     "tests/regression/test_hardware_drift.py",
-)
+}
+META_DIRS = ("docs/superpowers/",)
 
 
-def _is_private_or_generated(name: str) -> bool:
-    # Never open .env or its variants (live keys); `.env.example` names only.
-    if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
-        return True
-    return name.startswith(".coverage")
+def _is_private(name: str) -> bool:
+    # Never open env files or key material (live secrets); `.env.example` is skipped too.
+    return (
+        name.startswith(".env")
+        or name.endswith((".env", ".pem", ".key"))
+        or name.startswith(".coverage")
+    )
+
+
+def _candidates(root: Path) -> list[Path]:
+    """Git-tracked files when ``root`` is a checkout, else a pruned directory walk."""
+    if (root / ".git").exists():
+        try:
+            out = subprocess.run(
+                ["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True
+            ).stdout.decode()
+            return [root / n for n in out.split("\0") if n]
+        except (OSError, subprocess.CalledProcessError):
+            pass  # fall through to the walk
+    return [
+        p for p in sorted(root.rglob("*"))
+        if p.is_file() and not set(p.relative_to(root).parts[:-1]) & SKIP_DIRS
+    ]
+
+
+def scan_files(root: Path) -> list[Path]:
+    """The files the drift check reads: never meta-text, env/key files, or oversized files."""
+    keep = []
+    for path in _candidates(root):
+        rel = path.relative_to(root).as_posix()
+        try:
+            small = path.is_file() and path.stat().st_size <= MAX_BYTES
+        except OSError:
+            continue
+        if (
+            small
+            and not _is_private(path.name)
+            and rel not in META_FILES
+            and not rel.startswith(META_DIRS)
+        ):
+            keep.append(path)
+    return keep
+
+
+def _units(lines: list[str]) -> list[tuple[int, list[str]]]:
+    """Split text lines into (first line index, lines) units: bullet/table rows or paragraphs."""
+    units: list[list] = []  # [start, lines, is_bullet]
+    prev_blank = True
+    for i, line in enumerate(lines):
+        if not line.strip():  # blank, including NBSP-only lines
+            prev_blank = True
+            continue
+        last_is_bullet = bool(units) and units[-1][2]
+        if BULLET.match(line):
+            units.append([i, [line], True])
+        elif not prev_blank and units and last_is_bullet and line[:1].isspace():
+            units[-1][1].append(line)  # indented continuation of the current list item
+        elif not prev_blank and units and not last_is_bullet:
+            units[-1][1].append(line)  # more of the same prose paragraph
+        else:
+            units.append([i, [line], False])
+        prev_blank = False
+    return [(start, unit) for start, unit, _ in units]
 
 
 def find_drift(root: Path) -> list[str]:
-    """Return ``"path:line: text"`` for every banned hit outside a historical paragraph."""
+    """Return ``"path:line: text"`` for every banned hit not covered by a historical marker."""
     hits: list[str] = []
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root).as_posix()
-        if (
-            not path.is_file()
-            or set(path.relative_to(root).parts[:-1]) & SKIP_DIRS
-            or _is_private_or_generated(path.name)
-            or rel.startswith(META)
-        ):
-            continue
+    for path in scan_files(root):
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue  # binary or unreadable: not prose
-        offset = 0
-        for para in re.split(r"(\n[ \t]*\n)", text):
-            if not HISTORICAL.search(para):
-                for m in BANNED.finditer(para):
-                    line = text.count("\n", 0, offset + m.start()) + 1
-                    hits.append(f"{rel}:{line}: {m.group(0)}")
-            offset += len(para)
+        rel = path.relative_to(root).as_posix()
+        for start, unit in _units(text.splitlines()):
+            if HISTORICAL.search("\n".join(unit)):
+                continue
+            for offset, line in enumerate(unit):
+                for m in BANNED.finditer(line):
+                    hits.append(f"{rel}:{start + offset + 1}: {m.group(0)}")
     return hits
 
 
@@ -78,7 +142,10 @@ def _write(root: Path, rel: str, text: str) -> None:
     p.write_text(text)
 
 
-@pytest.mark.parametrize("text", ["an M4 Pro", "runs at 273 GB/s", "at 273GB/s", "a 24GB Mac"])
+@pytest.mark.parametrize(
+    "text",
+    ["an M4 Pro", '"M4 Pro": 1', "runs at 273 GB/s", "at 273GB/s", "BW = 273.", "a 24GB Mac"],
+)
 def test_banned_strings_are_found(tmp_path, text):
     _write(tmp_path, "a.md", f"intro\n\n{text} here\n")
     assert len(find_drift(tmp_path)) == 1
@@ -97,6 +164,10 @@ def test_hit_line_number_is_reported(tmp_path):
         "2735 and 12730 and 1273",
         "a 24 GB weight size and 24 or 32 GB configs",
         "M6 at 170 GB/s",
+        # realistic measured values and markup that must not need a false 'historical' label
+        "ttft 273.4 ms, 0.273 s, $1,273, 273,000 tokens, 273µs, 273x, id 3f2a-273a-4b",
+        "a 224GB or 1024GB disk",
+        '<path d="M4 4h16"/> and base64 ab/M4/cd+M4+ef',
     ],
 )
 def test_lookalikes_are_not_flagged(tmp_path, text):
@@ -108,43 +179,109 @@ def test_workflow_sha_containing_273_is_fine_but_a_real_273_is_not(tmp_path):
     sha = "a" * 10 + "273" + "b" * 27
     _write(tmp_path, ".github/workflows/ci.yml", f"uses: actions/checkout@{sha}\n")
     assert find_drift(tmp_path) == []
-    _write(tmp_path, ".github/workflows/ci.yml", "env:\n  BW: 273 # not historical\n")
+    _write(tmp_path, ".github/workflows/ci.yml", "env:\n  BW: 273 # not marked\n")
     assert len(find_drift(tmp_path)) == 1
 
 
-def test_historical_marker_covers_its_whole_paragraph_even_when_reflowed(tmp_path):
+def test_historical_marker_covers_its_reflowed_paragraph(tmp_path):
     reflowed = "The older reference was a 24GB\nApple M4 Pro at\n273 GB/s. <!-- historical -->\n"
     _write(tmp_path, "a.md", reflowed)
     _write(tmp_path, "b.py", "# historical comparison only\nA = 'M4 Pro'\nB = 273\n")
     assert find_drift(tmp_path) == []
 
 
-def test_marker_does_not_leak_into_the_next_paragraph(tmp_path):
-    _write(tmp_path, "a.md", "old M4 <!-- historical -->\n\nnew M4 text\n")
-    assert find_drift(tmp_path) == ["a.md:3: M4"]
+@pytest.mark.parametrize("blank", ["\n\n", "\n \t\n", "\n\xa0\n", "\n\x0c\n"])
+def test_marker_does_not_leak_into_the_next_paragraph(tmp_path, blank):
+    _write(tmp_path, "a.md", f"old M4 <!-- historical -->{blank}new M4 text\n")
+    assert len(find_drift(tmp_path)) == 1
 
 
-def test_meta_files_and_trees_are_skipped(tmp_path):
+def test_marker_covers_only_its_own_table_row(tmp_path):
+    table = (
+        "| chip | bw |\n|---|---|\n"
+        "| M4 Pro <!-- historical --> | 273 GB/s |\n| M4 Max | 546 |\n"
+    )
+    _write(tmp_path, "a.md", table)
+    assert find_drift(tmp_path) == ["a.md:4: M4"]
+
+
+def test_marker_covers_only_its_own_list_item(tmp_path):
+    items = "- [C4] M4 Pro <!-- historical -->\n- [C22] a new M4 Max source\n- [C23] fine\n"
+    _write(tmp_path, "a.md", items)
+    assert find_drift(tmp_path) == ["a.md:2: M4"]
+
+
+def test_marker_covers_a_list_items_indented_continuation(tmp_path):
+    _write(tmp_path, "a.md", "- the old M4\n  Pro text <!-- historical -->\n- next\n")
+    assert find_drift(tmp_path) == []
+
+
+def test_yaml_sibling_step_is_not_covered_by_a_marker(tmp_path):
+    steps = "- run: echo M4 # historical\n- run: echo 273 GB/s\n"
+    _write(tmp_path, "ci.yml", steps)
+    assert find_drift(tmp_path) == ["ci.yml:2: 273 GB/s"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["see page#historical-notes for M4", "## Historical\nM4 here", "wrongly # historically M4"],
+)
+def test_lookalike_markers_do_not_exempt(tmp_path, text):
+    _write(tmp_path, "a.md", text + "\n")
+    assert len(find_drift(tmp_path)) == 1
+
+
+def test_meta_files_are_skipped_exactly_not_by_prefix(tmp_path):
     for rel in ("CLAUDE.md", "docs/HANDOFF.md", "docs/superpowers/plans/x.md"):
         _write(tmp_path, rel, "M4 273 24GB\n")
-    _write(tmp_path, "docs/other.md", "M4\n")
-    assert find_drift(tmp_path) == ["docs/other.md:1: M4"]
+    for rel in ("docs/other.md", "CLAUDE.md.orig", "docs/HANDOFF.md.bak"):
+        _write(tmp_path, rel, "M4\n")
+    assert sorted(h.split(":")[0] for h in find_drift(tmp_path)) == [
+        "CLAUDE.md.orig", "docs/HANDOFF.md.bak", "docs/other.md",
+    ]
 
 
-def test_env_files_are_never_opened(tmp_path):
-    _write(tmp_path, ".env", "M4 273 24GB\n")
-    _write(tmp_path, ".env.local", "M4\n")
-    _write(tmp_path, ".env.example", "HF_TOKEN=\n")
+@pytest.mark.parametrize("name", [".env", ".env.local", ".env.example", ".envrc", "prod.env",
+                                  "a.pem", "id.key"])
+def test_env_and_key_files_are_never_opened(tmp_path, name):
+    _write(tmp_path, name, "M4 273 24GB\n")
+    assert [p.name for p in scan_files(tmp_path)] == []
     assert find_drift(tmp_path) == []
 
 
-def test_binary_and_vendored_dirs_are_skipped(tmp_path):
+def test_binary_vendored_and_oversized_files_are_skipped(tmp_path):
     (tmp_path / "x.bin").write_bytes(b"\xff\xfe M4 \x00")
     _write(tmp_path, ".venv/lib/a.py", "M4\n")
+    _write(tmp_path, "huge.txt", "M4 " + "x" * 2_100_000)
     assert find_drift(tmp_path) == []
+
+
+def test_in_a_git_checkout_only_tracked_files_are_scanned(tmp_path):
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            cwd=tmp_path, check=True, capture_output=True,
+        )
+
+    git("init", "-q")
+    _write(tmp_path, "tracked.md", "an M4 here\n")
+    _write(tmp_path, "results/run.json", '{"ttft_ms": 273 }\n')  # untracked, like a local run
+    _write(tmp_path, "models/weights/note.txt", "M4\n")
+    git("add", "tracked.md")
+    assert find_drift(tmp_path) == ["tracked.md:1: M4"]
 
 
 # ---- the repository ---------------------------------------------------------------------
+
+
+def test_scan_covers_the_files_that_matter():
+    # A vacuous pass (wrong ROOT, empty `git ls-files`) must not look like a clean repo.
+    scanned = {p.relative_to(ROOT).as_posix() for p in scan_files(ROOT)}
+    for must in ("FACTS.md", "README.md", "SPEC.md", "harness/references.py",
+                 "models/registry.yaml", "website/index.html", "pyproject.toml"):
+        assert must in scanned, f"{must} is not being scanned"
+    for never in ("CLAUDE.md", ".env", ".env.example", "docs/HANDOFF.md"):
+        assert never not in scanned
 
 
 def test_repo_has_no_unlabelled_hardware_drift():
@@ -163,23 +300,42 @@ def _facts_section(start: str, end: str) -> str:
     return text[text.index(start) : text.index(end)]
 
 
+BANDWIDTH = re.compile(r"(\d+(?:\.\d+)?)\s*GB/s")
+
+
 def test_readme_bandwidths_are_published_in_facts():
-    published = {int(n) for n in re.findall(r"(\d+) GB/s", _facts_section("## 4.", "## 5."))}
-    stated = {int(n) for n in re.findall(r"(\d+) GB/s", _readme())}
-    assert 170 in stated, "README must state the M6's 170 GB/s"
+    published = {float(n) for n in BANDWIDTH.findall(_facts_section("\n## 4.", "\n## 5."))}
+    stated = {float(n) for n in BANDWIDTH.findall(_readme())}
+    assert float(reference_bandwidth_gb_s()) in stated, "README must state the reference bandwidth"
     assert stated <= published, f"README states bandwidths FACTS §4 does not: {stated - published}"
 
 
-def test_readme_roofline_cells_match_the_roofline_at_170():
-    rows = re.findall(
-        r"^\| (E4B|12B|26B A4B|31B) \| (4-bit|8-bit) \| ~([\d.]+) GB[^|]*\| ~(\d+) tok/s ceiling",
-        _readme(),
-        re.MULTILINE,
+ROW = re.compile(
+    r"^\| (E4B|12B|26B A4B|31B) \| (4-bit|8-bit) \| [~≈]([\d.]+) GB[^|]*\| [~≈](\d+) tok(?:ens)?/s",
+    re.MULTILINE,
+)
+EXPECTED_ROWS = {
+    ("E4B", "4-bit"), ("E4B", "8-bit"), ("12B", "4-bit"), ("12B", "8-bit"),
+    ("26B A4B", "4-bit"), ("31B", "4-bit"),
+}
+
+
+def test_readme_table_cells_match_the_registry_and_roofline():
+    rows = ROW.findall(_readme())
+    assert {(v, r) for v, r, _, _ in rows} >= EXPECTED_ROWS, (
+        "README 'Roofline ceiling' table changed shape: rows must read "
+        "'| E4B | 4-bit | ~4.0 GB ... | ~42 tok/s ceiling ... |' (update this regex if reworded)"
     )
-    assert len(rows) == 6
-    for variant, rung, _weight_gb, cell in rows:
+    bandwidth = reference_bandwidth_gb_s()
+    for variant, rung, weight_gb, cell in rows:
         spec = get_variant(variant.replace(" ", "-"))
-        read_params = spec.get("active_params_b") or spec["params_total_b"]
         quant = {"4-bit": "four_bit", "8-bit": "eight_bit"}[rung]
-        ceiling = roofline(read_params, quant, 170).tokens_per_sec_ceiling
-        assert math.floor(ceiling) == int(cell), f"{variant} {rung}: README ~{cell}, got {ceiling}"
+        # Weight memory uses total parameters (the MoE trap); the read-bound ceiling uses active.
+        assert abs(weight_memory_gb(spec["params_total_b"], quant) - float(weight_gb)) < 0.1, (
+            f"{variant} {rung}: README ~{weight_gb} GB"
+        )
+        read_params = spec.get("active_params_b") or spec["params_total_b"]
+        ceiling = roofline(read_params, quant, bandwidth).tokens_per_sec_ceiling
+        assert abs(ceiling - int(cell)) < 1, (
+            f"{variant} {rung}: README ~{cell}, derived {ceiling:.2f}"
+        )

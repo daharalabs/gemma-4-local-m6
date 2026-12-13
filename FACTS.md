@@ -144,8 +144,9 @@ specs) [C4][C7][C8]: <!-- historical -->
 
 The reference machine is the 32GB M6 at **170 GB/s** [C21]. Unified memory means the GPU reads
 model weights at that full bandwidth with no host-to-device copy — this is why a Mac punches
-above a discrete GPU of the same VRAM for single-stream local inference. (The earlier 24GB
-M4 Pro reference, at 273 GB/s, is kept only as historical comparison.) <!-- historical -->
+above a discrete GPU of the same VRAM for single-stream local inference.
+
+The earlier 24GB M4 Pro reference, at 273 GB/s, is kept only as historical comparison. <!-- historical -->
 
 **NVIDIA (the FP8 and API-cost comparison point).** FP8 is a hardware-native format on NVIDIA
 GPUs of compute capability ≥ 8.9 (Ada Lovelace, Hopper); Blackwell adds FP4 and the MX
@@ -362,6 +363,7 @@ above the break-even volume, the API wins below it).
 
 *Read dates: M6 hardware facts, API prices and the Gemma 4 lineup re-read 2026-12-14 (the Gemma 4
 figures were checked against the Hugging Face model card, because ai.google.dev now redirects the
-model card to a non-Google host that was not used); M4 historical rows, model and quantization
-facts otherwise as read 2026-07-24. Re-verify prices and any leaderboard score before a surface
-goes public.* <!-- historical -->
+model card to a non-Google host that was not used); model and quantization facts otherwise as
+read 2026-07-24. Re-verify prices and any leaderboard score before a surface goes public.*
+
+*The historical M4 rows and their citations [C4][C7][C8] were read 2026-07-24.* <!-- historical -->

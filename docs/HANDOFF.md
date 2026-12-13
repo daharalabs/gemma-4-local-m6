@@ -31,11 +31,15 @@ issues (#1-#44) plus #48; the M6 reference machine everywhere, with M4 only as l
   (16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]); "M6 Pro/Max", an unlisted size or a failed `sysctl` give `None` plus a warning.
   `bench --bandwidth-gb-s` overrides it (a differing override warns); with neither, `bench` exits before measuring.
   `results/SCHEMA.md` is 1.1 (changelog inside). `--memory-limit-gb` defaults to the detected memory; a number is a what-if.
-- **Drift test** (`tests/regression/test_hardware_drift.py`): bans `\bM4\b`, `273` (not inside a longer number/SHA) and `24GB`
-  unless the blank-line-separated paragraph carries `<!-- historical -->` or `# historical`. Meta-text files skipped:
-  `CLAUDE.md`, `docs/HANDOFF.md`, `docs/ROADMAP.md`, `docs/review-prompt.md`, `docs/superpowers/**`, and the test itself.
-  Never write "24GB" for a model weight size (write "24 GB"); `.env*` is never opened. The README bandwidth and roofline-ceiling
-  table cells are checked against FACTS §4 and `harness.roofline` at 170 GB/s, so re-derive them if the registry changes.
+- **Drift test** (`tests/regression/test_hardware_drift.py`): scans git-tracked files only (a local run sees what CI sees; downloaded
+  weights, results and caches are never opened) and bans `M4` (not SVG `d="M4 ..."`), `273` (alone or before `GB/s`; not `0.273`,
+  `$1,273`, `273.4`, hash segments) and `24GB` (not `224GB`). A marker (`<!-- historical -->`, or `# historical` after whitespace)
+  covers only its own unit: one list item / table row (with indented continuation) or one blank-line-separated paragraph. So put a
+  historical sentence in its own paragraph, and mark each M4 citation/table row. Skipped meta files (exact): `CLAUDE.md`,
+  `docs/HANDOFF.md`, `docs/ROADMAP.md`, `docs/review-prompt.md`, `docs/superpowers/**`, the test itself. `.env*`, `*.env`, `*.pem`,
+  `*.key` are never opened. Write model weight sizes as "24 GB" (with a space). The README bandwidth and roofline table cells
+  (weights and tok/s ceilings) are checked against FACTS §4, the registry and `harness.roofline`, so re-derive them if those change;
+  if S10 rewords that README table, update the row regex in the test (its failure message says so).
 - **S2 re-reads (2026-12-14).** DeepInfra moved (Gemma 3 12B out $0.15; 27B $0.08/$0.16). Gemini 2.5 Flash-Lite's
   2026-10-16 retirement is **unconfirmed** (not seen on the pricing page). ai.google.dev redirects the Gemma 4 model card to a
   non-Google host; the Gemma 4 facts were checked against the Hugging Face card only. Apple's M6 specs page lists only the
