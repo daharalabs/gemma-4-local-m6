@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # The date the price and hardware facts below were read from their sources.
-READ_DATE = "2026-07-24"
+READ_DATE = "2026-12-14"
 
 # Bytes per parameter for each rung of the quantization ladder (FACTS §5, §6).
 BYTES_PER_PARAM = {
@@ -72,16 +72,16 @@ class ApiPrice:
 API_PRICES = {
     "gemini-2.5-flash-lite": ApiPrice(
         "Gemini 2.5 Flash-Lite (Google)", 0.10, 0.40, "FACTS §7 [C19]",
-        note="Google reports retirement scheduled 2026-10-16; cite the date if you quote it.",
+        note="Retirement on 2026-10-16 was reported 2026-07-24; unconfirmed on 2026-12-14.",
     ),
     "gemini-3.1-flash-lite": ApiPrice(
         "Gemini 3.1 Flash-Lite (Google)", 0.25, 1.50, "FACTS §7 [C19]",
     ),
     "gemma-3-12b-deepinfra": ApiPrice(
-        "Gemma 3 12B (DeepInfra)", 0.05, 0.10, "FACTS §7 [C20]",
+        "Gemma 3 12B (DeepInfra)", 0.05, 0.15, "FACTS §7 [C20]",
     ),
     "gemma-3-27b-deepinfra": ApiPrice(
-        "Gemma 3 27B (DeepInfra)", 0.09, 0.17, "FACTS §7 [C20]",
+        "Gemma 3 27B (DeepInfra)", 0.08, 0.16, "FACTS §7 [C20]",
     ),
 }
 
