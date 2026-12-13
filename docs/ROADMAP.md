@@ -10,10 +10,10 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S1 Bootstrap | #2 | GitHub Actions CI | done, PR #46 |
 | S1 Bootstrap | #3 | Scaffolding: templates, .env.example, CLAUDE.md, HANDOFF, ROADMAP, authorship | done, PR #47 |
 | S1 Bootstrap | #48 | S1 final-review fixes: dead credit link, env ignore rules, handoff accuracy | done, PR #49 |
-| S2 M6 retarget | #4 | Verify and cite M6 bandwidth, re-read prices and Gemma facts, bump READ_DATE | todo |
-| S2 M6 retarget | #5 | Injectable hardware detection, CHIPS M6 rows and results schema 1.1 | todo |
-| S2 M6 retarget | #6 | Retarget registry, references, README, SPEC and website to M6 | todo |
-| S2 M6 retarget | #7 | Drift regression test for M4 / 273 / 24GB | todo |
+| S2 M6 retarget | #4 | Verify and cite M6 bandwidth, re-read prices and Gemma facts, bump READ_DATE | done, PR #50 |
+| S2 M6 retarget | #5 | Injectable hardware detection, CHIPS M6 rows and results schema 1.1 | done, PR #51 |
+| S2 M6 retarget | #6 | Retarget registry, references, README, SPEC and website to M6 | done, PR #52 |
+| S2 M6 retarget | #7 | Drift regression test for M4 / 273 / 24GB | done, PR #53 |
 | S3 Registry + download | #8 | Verify HF repo ids and license access | todo |
 | S3 Registry + download | #9 | Downloader size check with mocked-hub tests | todo |
 | S3 Registry + download | #10 | Download E4B weights | todo |

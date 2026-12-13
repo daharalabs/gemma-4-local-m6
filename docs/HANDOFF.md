@@ -4,13 +4,12 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S1 complete; next: S2** (M6 retarget), first issue **#4** "Verify and cite M6 bandwidth, re-read prices
-and Gemma facts, bump READ_DATE". Issues #4-#7 are S2; the full list is in `docs/ROADMAP.md`.
+**S2 complete; next: S3** (Registry + download), first issue **#8** "Verify HF repo ids and license access".
+Issues #8-#10 are S3; the full list is in `docs/ROADMAP.md`.
 
-Merged in S1: baseline import (direct to `main`), PR #45 lint/test layout/coverage floor (issue #1),
-PR #46 GitHub Actions CI (issue #2), then branch protection switched on, then PR #47 scaffolding (issue #3, the first
-PR merged under protection) and PR #49 (issue #48, final-review fixes). PR #45 merged with no CI run because CI did not exist
-yet (design §9 order); its tree was tested in PR #46 (run 49154383389) and on the push to `main` (run 49155126329).
+Merged in S2: PR #50 (issue #4: M6 bandwidth cited as FACTS [C21], prices re-read, `READ_DATE` 2026-12-14),
+PR #51 (issue #5: `harness/hardware.py`, M6 `CHIPS` rows, schema 1.1), PR #52 (issue #6: registry, references, FACTS,
+README, SPEC, website now say M6 / 32 GB / 170 GB/s), and the drift test (issue #7, the PR that carries this file).
 
 Prerequisite for S3 (issues #8-#10): `HF_TOKEN` must be in the process environment (nothing loads `.env`;
 sessions never source it), e.g. Sourav exports it or runs `hf auth login`, and has accepted the Gemma license.
@@ -18,25 +17,43 @@ sessions never source it), e.g. Sourav exports it or runs `hf auth login`, and h
 Open for Sourav (design §10): machine price, currency and electricity rate for the cost verdict (blocks
 S7); where, if anywhere, the deck is published (needed at S11).
 
-What exists after S1: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; test layout and markers; coverage
-floor 14 (measured baseline 14.63%); CI (lint, 2x2 test matrix, secrets, links, PR title); PR and issue
-templates; all 44 milestone issues (#1-#44) filed plus the S1 follow-up #48; `.env.example`.
+What exists after S2: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 32 (measured 32.4%; both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 32); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+issues (#1-#44) plus #48; the M6 reference machine everywhere, with M4 only as labelled historical comparison.
 
 ## Gotchas
-- **S2 order.** #4 cites the figure, #5 adds detection + `CHIPS` rows + schema 1.1 (there are no goldens to regenerate yet;
-  they arrive in S8), then #6 retargets the text and #7's drift test lands with it or with an allow-list that #6 shrinks:
-  #7 cannot be green while `harness/references.py`, `models/registry.yaml` and tests still say M4/273/24GB.
-- **`capture_env` hazard.** `harness/report.py` (~line 69) matches `CHIPS` keys with `key.split()[1]`; a one-word key like
-  "M6" raises IndexError and keys by memory size never match. Replace that lookup in the same PR that adds M6 rows (#5).
-- **Drift test word boundaries.** The pinned checkout SHA in `.github/workflows/*.yml` contains "273" as a substring.
-  Match `(?<![0-9A-Za-z])273(?![0-9])` (so "273GB/s" still counts) or exclude `.github/workflows`.
 - **CI regression tests assume exactly two workflows** (`ci.yml`, `secrets.yml`) and eight required checks. A new workflow
   (S11 deck, S12 book, S16 release) must update `tests/regression/test_ci_workflows.py`, and must not add required checks that
   can never report. CI installs `.[dev]` only: plot tests (S8, issue #29) need `.[analysis,dev]` in `ci.yml` first.
+- **Hardware contract (S2, done).** `harness.hardware.detect_hardware(runner=...)` returns chip, memory in GiB
+  (`hw.memsize / 2**30`: a 32 GB Mac is 32, not 34) and the published bandwidth for the plain "Apple M6"
+  (16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]); "M6 Pro/Max", an unlisted size or a failed `sysctl` give `None` plus a warning.
+  `bench --bandwidth-gb-s` overrides it (a differing override warns); with neither, `bench` exits before measuring.
+  `results/SCHEMA.md` is 1.1 (changelog inside). `--memory-limit-gb` defaults to the detected memory; a number is a what-if.
+- **Drift test** (`tests/regression/test_hardware_drift.py`): scans **git-tracked** files only (a local run sees what CI sees and never
+  opens downloaded weights or results; a brand-new file is invisible until `git add`, so `git add` before running pytest). It bans
+  `M4` (not SVG `d="M4 ..."`), `273` (alone, before `GB/s`, or next to a non-digit comma, e.g. `Chip(..., 273, ...)`; not `0.273`,
+  `1,273`, `273.4`, hash segments) and `24GB` (not `224GB`). A marker covers: in Markdown, its own list item / table row or its
+  whole blank-line-separated paragraph (so put a historical sentence in its own paragraph and mark each M4 row/citation);
+  in every other file (Python, YAML, HTML) **only its own physical line** (`# historical` after whitespace, or `<!-- historical -->`),
+  so every M4 row in `harness/references.py` carries its own `# historical`. Skipped meta files (exact): `CLAUDE.md`,
+  `docs/HANDOFF.md`, `docs/ROADMAP.md`, `docs/review-prompt.md`, `docs/superpowers/**`, the test itself. `.env*`, `*.env`, `*.pem`,
+  `*.key` and symlinks are never opened; a text file that is not UTF-8 is reported. Write model weight sizes as "24 GB" (with a space).
+  Known limits (accepted): `M4` after `/` or `+` and inside CJK text is not seen, a bare `273 ms` is flagged, `d = "M4 .."` with
+  spaces is flagged. The README bandwidth and roofline table cells (weights, tok/s ceilings) are checked against FACTS §4 (M6 table),
+  the registry and `harness.roofline`; if S10 rewords that README table, update the row regex (its failure message says so).
+- **S2 re-reads (2026-12-14).** DeepInfra moved (Gemma 3 12B out $0.15; 27B $0.08/$0.16). Gemini 2.5 Flash-Lite's
+  2026-10-16 retirement is **unconfirmed** (not seen on the pricing page). ai.google.dev redirects the Gemma 4 model card to a
+  non-Google host; the Gemma 4 facts were checked against the Hugging Face card only. Apple's M6 specs page lists only the
+  14-inch and shows no publication date.
+- **For S6 (#20) spill definition:** `_memory_limit_gb` silently falls back to 32 when `hw.memsize` is unreadable, the limit is
+  GiB-based while `MemorySampler` compares decimal GB, and the line is total RAM, not usable RAM. Fix these there.
+- **Left minor from S2 reviews:** a `bandwidth_source` field (detected vs override) would be a schema change; the
+  `platform.processor()` chip fallback accepts "arm"/"x86_64" when `sysctl` fails; `bench` has no full happy-path test (S6 #21/#22).
+- **website/index.html** still carries the starter's design findings (contrast, hero eyebrow chip); S10 (#36) owns the page.
 - **`HF_TOKEN` hints are stale.** `models/download.py` (~line 98) and `website/index.html` (~lines 255, 369) tell users to put the
-  token in `.env`, but nothing loads `.env`; fix the message in S3 (#8-#10) / S10. Issue #5 still says "regenerated goldens";
-  there are none until S8.
+  token in `.env`, but nothing loads `.env`; fix the message in S3 (#8-#10) / S10. There are no goldens until S8 (issue #5 said "regenerated goldens"; none existed).
 - **Ignore rules:** `.env.*` is ignored except the literal `.env.example`; a template named `.env.sample` would be ignored.
 - **gitleaks must be installed locally** (`brew install gitleaks`); the PR loop uses it before commits and pushes.
 - **Settings the repo relies on:** GitHub secret-scanning push protection is enabled on the repo (it covers only provider
@@ -44,15 +61,6 @@ templates; all 44 milestone issues (#1-#44) filed plus the S1 follow-up #48; `.e
   `VizuaraAI/capstone-gemma-4-local`; when retargeting `website/index.html`, keep one working credit link.
 - **Python 3.12 only locally** (`uv`), system Python 3.15 is not used. No `mlx` extra on CI.
 - **`powermetrics` needs sudo**; whether to run one measurement is decided in S7.
-- **Apple's 170 GB/s for M6 is unverified.** S2 must re-read it on apple.com and cite it in FACTS before pinning.
-  The claim to check: 170 GB/s for the 24 GB and 32 GB configs, 153 GB/s for the 16 GB config (this Mac has 32 GB).
-- **Lint reflow split text across lines:** the `--memory-limit-gb` "24GB" help text in `harness/bench.py`
-  and the M4 Max row in `harness/references.py` now span several lines. The S2 drift test must not be line-based.
-- Files that name the banned strings (M4 / 273 / 24GB) as meta-text and must be allow-listed by the S2 drift test:
-  `CLAUDE.md`, `docs/HANDOFF.md`, `docs/ROADMAP.md`, `docs/review-prompt.md` and everything under `docs/superpowers/`.
-- `SPEC.md` line 25 still says `.env.example` names `GEMINI_API_KEY`; no code reads it, so `.env.example` omits it
-  (design §3). Fix SPEC.md when retargeting it in S2. `website/index.html` still links to the upstream
-  `VizuaraAI/capstone-gemma-4-local` repo for "View on GitHub" (S2 or S10).
 - The four `quantize/*` CLIs' `--help` usage lines now wrap over two lines (docstring edit, no behavior change).
 - **Coverage:** CI runs `pytest --cov`; plain `pytest` does not enforce the floor. `-m` on the command
   line replaces the default `not hardware`, so never run `pytest -m e2e` in CI (use `-m "e2e and not hardware"`).
