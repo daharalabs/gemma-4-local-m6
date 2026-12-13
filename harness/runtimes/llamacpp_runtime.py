@@ -1,0 +1,194 @@
+"""The portable path: drive llama.cpp / GGUF through a llama-server.
+
+llama.cpp runs the GGUF quantized file (Q8_0, Q4_K_M) built by
+``quantize/gguf_convert.py``. This backend talks to a ``llama-server`` over HTTP and
+times each token as it streams back, so TPOT and TTFT are measured the same way as on
+the MLX path. It can attach to a server you already have running, or spawn one for you.
+
+Two timing notes, stated plainly:
+
+- Per-token gaps are taken from the arrival time of each streamed chunk on this
+  client, so a slow network hop would show up as latency. Point ``LLAMA_SERVER_URL``
+  at ``127.0.0.1`` for a real local measurement.
+- Cold start (weights off disk into memory) is only meaningful when this backend
+  spawns the server itself. When it attaches to an already-running server the weights
+  are already resident, so cold start is reported as ``None``, not a misleadingly
+  small number.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+
+import requests
+
+from .base import GenerationResult, Runtime
+
+
+class LlamaCppRuntime(Runtime):
+    """llama.cpp / GGUF backend over the llama-server HTTP API."""
+
+    name = "llama.cpp"
+
+    def __init__(
+        self,
+        server_url: str | None = None,
+        model_path: str | None = None,
+        llama_cpp_dir: str | None = None,
+        spawn: bool = False,
+        n_ctx: int = 4096,
+        n_gpu_layers: int = -1,
+        port: int = 8080,
+    ) -> None:
+        super().__init__()
+        self.server_url = (server_url or os.environ.get("LLAMA_SERVER_URL") or f"http://127.0.0.1:{port}").rstrip("/")
+        self.model_path = model_path
+        self.llama_cpp_dir = llama_cpp_dir or os.environ.get("LLAMA_CPP_DIR", "")
+        self.spawn = spawn
+        self.n_ctx = n_ctx
+        self.n_gpu_layers = n_gpu_layers
+        self.port = port
+        self._proc: subprocess.Popen | None = None
+        self._attached = False
+
+    def _bin(self, name: str) -> str:
+        """Resolve a llama.cpp binary, preferring LLAMA_CPP_DIR, else PATH."""
+        if self.llama_cpp_dir:
+            candidate = os.path.join(self.llama_cpp_dir, name)
+            if os.path.exists(candidate):
+                return candidate
+        return name  # rely on PATH
+
+    def version(self) -> str:
+        """The llama.cpp build number and commit, e.g. 'version: 3062 (a1b2c3d)'.
+
+        Read from the binary so the reproducibility envelope carries the real build.
+        """
+        try:
+            out = subprocess.run(
+                [self._bin("llama-server"), "--version"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            blob = (out.stderr or "") + (out.stdout or "")
+            for line in blob.splitlines():
+                if "version" in line.lower():
+                    return line.strip()
+            return blob.strip().splitlines()[0] if blob.strip() else "unknown"
+        except Exception:  # pragma: no cover - binary not installed
+            return "unknown"
+
+    def _health_ok(self) -> bool:
+        try:
+            r = requests.get(f"{self.server_url}/health", timeout=2)
+            return r.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def _load(self, model_path: str, **kwargs) -> None:
+        model_path = model_path or self.model_path
+        if not self.spawn:
+            self._attached = True
+            if not self._health_ok():
+                raise RuntimeError(
+                    f"no llama-server at {self.server_url}. Start one "
+                    f"(make serve-gguf MODEL=<file.gguf>) or pass spawn=True."
+                )
+            return
+
+        if not model_path:
+            raise RuntimeError("spawn=True needs a model_path to a .gguf file")
+        cmd = [
+            self._bin("llama-server"),
+            "-m", model_path,
+            "--host", "127.0.0.1",
+            "--port", str(self.port),
+            "-c", str(self.n_ctx),
+            "-ngl", str(self.n_gpu_layers),
+        ]
+        self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Poll health so base.load() times the real weights-into-memory cold start.
+        deadline = time.perf_counter() + 300
+        while time.perf_counter() < deadline:
+            if self._health_ok():
+                return
+            if self._proc.poll() is not None:
+                raise RuntimeError("llama-server exited before becoming healthy")
+            time.sleep(0.25)
+        raise RuntimeError("llama-server did not become healthy within 300s")
+
+    @property
+    def cold_start_seconds(self) -> float | None:
+        # Attaching to an existing server does not measure a cold start.
+        return None if self._attached else self._cold_start_s
+
+    def generate(
+        self,
+        prompt: str,
+        max_tokens: int = 128,
+        temperature: float = 0.0,
+    ) -> GenerationResult:
+        if not self._loaded:
+            raise RuntimeError("call load() before generate()")
+
+        payload = {
+            "model": "gemma-4-local",
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        per_token_ms: list[float] = []
+        pieces: list[str] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+
+        last = time.perf_counter()
+        with requests.post(
+            f"{self.server_url}/v1/chat/completions",
+            json=payload,
+            stream=True,
+            timeout=600,
+        ) as resp:
+            resp.raise_for_status()
+            for raw in resp.iter_lines(decode_unicode=True):
+                if not raw or not raw.startswith("data:"):
+                    continue
+                data = raw[len("data:"):].strip()
+                if data == "[DONE]":
+                    break
+                chunk = json.loads(data)
+                usage = chunk.get("usage")
+                if usage:
+                    prompt_tokens = usage.get("prompt_tokens", prompt_tokens)
+                    completion_tokens = usage.get("completion_tokens", completion_tokens)
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta", {})
+                content = delta.get("content")
+                if content:
+                    now = time.perf_counter()
+                    per_token_ms.append((now - last) * 1000.0)
+                    last = now
+                    pieces.append(content)
+
+        return GenerationResult(
+            text="".join(pieces),
+            prompt_tokens=prompt_tokens,
+            generated_tokens=completion_tokens or len(per_token_ms),
+            per_token_ms=per_token_ms,
+        )
+
+    def close(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:  # pragma: no cover
+                self._proc.kill()

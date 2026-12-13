@@ -1,0 +1,3 @@
+# Runs land here as results.json (and optional .csv / .png). Everything in this
+# directory except this file and SCHEMA.md is git-ignored: each number is
+# machine-specific and must be reproduced with the harness, never committed.

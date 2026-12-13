@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gemma4-local"
+version = "0.1.0"
+description = "A quantization ladder and a benchmark harness that finds where a 24GB Mac beats an API for running Gemma 4 locally. Every performance number is either published-and-cited or measured by the harness on your own hardware."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Vizuara AI Labs" }]
+keywords = ["gemma", "llm", "local-inference", "quantization", "mlx", "llama.cpp", "gguf", "apple-silicon", "benchmark", "roofline"]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "License :: OSI Approved :: Apache Software License",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+# Core install: reads the registry, computes the memory math and the roofline,
+# runs the crossover arithmetic, writes results.json. Deliberately light so the
+# repo installs and its logic is readable on a machine that only wants to read.
+dependencies = [
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "psutil>=5.9",
+    "requests>=2.31",
+    "huggingface_hub>=0.24",
+]
+
+[project.optional-dependencies]
+# The Apple Silicon path: MLX load/convert/generate. Installs only on macOS arm64.
+mlx = [
+    "mlx>=0.18 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-lm>=0.18 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+# The BF16 reference load and the 4-bit export recipes for a GGUF / NVIDIA target.
+export = [
+    "transformers>=4.51,<5.0",
+    "safetensors>=0.4.3",
+    "autoawq>=0.2.6 ; platform_machine == 'x86_64'",
+    "gptqmodel>=1.0.0 ; platform_machine == 'x86_64'",
+]
+analysis = ["matplotlib>=3.8"]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+
+[project.scripts]
+gemma4-bench = "harness.bench:main"
+gemma4-download = "models.download:main"
+
+[project.urls]
+Homepage = "https://github.com/VizuaraAI/gemma-4-local"
+
+[tool.setuptools.packages.find]
+include = ["harness*", "quantize*", "analysis*", "models*"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

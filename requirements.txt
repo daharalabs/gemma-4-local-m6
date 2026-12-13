@@ -1,0 +1,31 @@
+# Flat dependency floors for the Gemma 4 local harness.
+#
+# These are floor pins (>=), not frozen exact versions, for one reason: the exact
+# resolved version of each runtime is recorded into results.json by the harness at
+# run time (see harness/report.py, the "env" block). A number is only reproducible
+# with the versions that produced it, so we stamp the real ones per run rather than
+# hand-writing a pin here that we did not verify. After your own run, freeze the
+# exact set with `pip freeze > requirements.lock.txt` next to your results.
+#
+# Platform note: mlx-lm is Apple-Silicon only; autoawq and gptqmodel need a CUDA
+# GPU. The environment markers below let this file install cleanly on either side.
+
+# Core
+pyyaml>=6.0
+numpy>=1.26
+psutil>=5.9
+requests>=2.31
+huggingface_hub>=0.24
+transformers>=4.51,<5.0
+safetensors>=0.4.3
+
+# Apple Silicon runtime (the Mac reference path)
+mlx>=0.18 ; sys_platform == "darwin" and platform_machine == "arm64"
+mlx-lm>=0.18 ; sys_platform == "darwin" and platform_machine == "arm64"
+
+# 4-bit export recipes for a GGUF / NVIDIA target (CUDA machines)
+autoawq>=0.2.6 ; platform_machine == "x86_64"
+gptqmodel>=1.0.0 ; platform_machine == "x86_64"
+
+# Analysis plots
+matplotlib>=3.8

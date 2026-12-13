@@ -1,0 +1,45 @@
+# The portable GGUF path as two services: a llama-server and a benchmark client.
+#
+# This is the containerized llama.cpp side (FACTS §5). It does not measure the Apple
+# Silicon MLX path, which runs on the host. Put a built GGUF at models/build/ first:
+#   python -m quantize.ladder --variant E4B --target gguf --rungs four_bit
+#
+#   docker compose up server            # serve the GGUF
+#   docker compose run --rm bench        # benchmark it against the server
+#
+# For an NVIDIA host, add a `deploy.resources.reservations.devices` GPU block to the
+# server and build the image from a CUDA base (see the Dockerfile note).
+
+services:
+  server:
+    build: .
+    command: >
+      llama-server -m /models/build/${VARIANT:-E4B}-Q4_K_M.gguf
+      --host 0.0.0.0 --port 8080 -c ${CONTEXT:-4096} -ngl ${NGL:-0}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  bench:
+    build: .
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      LLAMA_SERVER_URL: http://server:8080
+    command: >
+      python -m harness.bench
+      --model /models/build/${VARIANT:-E4B}-Q4_K_M.gguf
+      --variant ${VARIANT:-E4B} --runtime llamacpp
+      --quant four_bit --quant-detail Q4_K_M
+      --iters ${ITERS:-5} --max-tokens ${MAXTOK:-128}
+      --out /results/${VARIANT:-E4B}-Q4_K_M.json
+    volumes:
+      - ./models:/models
+      - ./results:/results

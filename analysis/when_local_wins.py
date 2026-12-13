@@ -1,0 +1,109 @@
+"""Read results.json and state the three-way verdict: latency, privacy, cost.
+
+FACTS §10 reads "when does local win" three ways, and this module says each one plainly
+from the measured file rather than from a slogan:
+
+- **latency** — a Mac wins on TTFT and on short single-stream requests because there is
+  no network round trip; an API wins on sustained high-concurrency throughput.
+- **privacy** — local keeps the data on the device. We state this as an advantage; we do
+  not put a dollar figure on it.
+- **cost** — the crossover from FACTS §7: local wins above the break-even output volume,
+  the API wins below it.
+
+Everything printed here traces back to a measured field in results.json or to a dated,
+cited API price. No verdict is asserted without the number under it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+
+
+def _runs_by_metric(data: dict) -> dict[str, dict]:
+    out = {}
+    for run in data.get("runs", []):
+        out[run["metric"]] = run
+    return out
+
+
+def verdict(data: dict) -> str:
+    env = data.get("env", {})
+    runs = _runs_by_metric(data)
+    derived = data.get("derived", {})
+    lines: list[str] = []
+
+    chip = env.get("chip", "unknown machine")
+    rt = f"{env.get('runtime', '?')} {env.get('runtime_version', '?')}"
+    lines.append(f"When does local win — {chip} on {rt}")
+    lines.append("")
+
+    # Latency
+    ttft = runs.get("ttft_ms", {}).get("value")
+    tpot = runs.get("tpot_ms", {}).get("value")
+    tps = runs.get("tokens_per_sec", {}).get("value")
+    conc = runs.get("max_concurrent_users", {}).get("value")
+    lines.append("Latency")
+    if ttft is not None and tpot is not None:
+        lines.append(f"  Measured TTFT {ttft:.1f} ms, TPOT {tpot:.1f} ms, {tps:.1f} tok/s single stream.")
+        lines.append("  On a short single-stream request there is no network round trip, so this is")
+        lines.append("  the whole latency. An API adds its round trip on top of its own decode time.")
+    else:
+        lines.append("  (no latency run in this file; run: python -m harness.bench ...)")
+    if conc is not None:
+        budget = derived.get("concurrency", {}).get("budget_ms_per_token")
+        lines.append(f"  Held {int(conc)} concurrent users under the {budget} ms/token budget; above that,")
+        lines.append("  batched API serving is where throughput wins.")
+    lines.append("")
+
+    # Privacy
+    lines.append("Privacy")
+    lines.append("  The prompt and the output never left the machine. That is an advantage of the")
+    lines.append("  local path; we state it rather than convert it to a price.")
+    lines.append("")
+
+    # Cost
+    lines.append("Cost")
+    cost = derived.get("cost_crossover")
+    if cost:
+        local_1m = cost.get("local_usd_per_1m_output_tokens")
+        src = cost.get("power_source", "")
+        lines.append(f"  Local marginal cost: ${local_1m:.4f} per 1M output tokens ({src}).")
+        for row in cost.get("vs_api", []):
+            n = row.get("breakeven_output_tokens")
+            if n is None:
+                lines.append(f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, read {row['read_date']}): "
+                             "local does not win on cost alone; the case rests on latency or privacy.")
+            else:
+                lines.append(f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, read {row['read_date']}): "
+                             f"local wins above {n:,} output tokens.")
+    else:
+        lines.append("  (no cost crossover in this file: pass a measured --power-watts or run where")
+        lines.append("  powermetrics is available, so the crossover uses a real power figure.)")
+    lines.append("")
+
+    # The roofline gap, stated honestly.
+    rl = derived.get("roofline")
+    if rl and tps is not None:
+        ceiling = rl.get("tokens_per_sec_ceiling")
+        if ceiling:
+            frac = 100.0 * tps / ceiling
+            lines.append("Efficiency")
+            lines.append(f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s roofline ceiling "
+                         f"({frac:.0f}% of the ceiling; {rl.get('basis','')}).")
+            lines.append("  The ceiling is derived from bandwidth; the gap is real overhead, not a target to fake.")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--results", default="results/results.json", help="Path to a results.json from the harness.")
+    args = p.parse_args(argv)
+    with open(args.results) as f:
+        data = json.load(f)
+    print(verdict(data))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

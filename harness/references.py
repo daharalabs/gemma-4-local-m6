@@ -1,0 +1,96 @@
+"""Pinned published references, in code.
+
+Every constant here is [PUBLISHED] in FACTS.md with a citation and a read date. The
+harness keeps them in one module so the memory math, the roofline, and the cost
+crossover all read the same numbers, and so a reviewer can check them against
+FACTS.md in one place instead of hunting through the code.
+
+Nothing in this file is a measurement. Measurements come from the harness at run
+time and land in results.json. The API prices carry the date they were read; prices
+drift, so re-check them before publishing anything that quotes a crossover.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# The date the price and hardware facts below were read from their sources.
+READ_DATE = "2026-07-24"
+
+# Bytes per parameter for each rung of the quantization ladder (FACTS §5, §6).
+BYTES_PER_PARAM = {
+    "full": 2.0,       # BF16 / FP16
+    "eight_bit": 1.0,  # INT8 (MLX) / Q8_0 (GGUF) / FP8 (NVIDIA)
+    "four_bit": 0.5,   # INT4 (MLX) / Q4_K_M (GGUF) / AWQ / GPTQ
+}
+
+
+@dataclass(frozen=True)
+class Chip:
+    """An Apple Silicon chip's memory facts. All [PUBLISHED], FACTS §4."""
+
+    name: str
+    max_unified_memory_gb: int
+    memory_bandwidth_gb_s: int
+    citation: str
+
+
+# Apple Silicon memory bandwidth (FACTS §4 [C4][C7][C8]). At batch 1, single-stream
+# decode is memory-bandwidth bound, so this is the number that sets the ceiling.
+CHIPS = {
+    "M4 Pro": Chip("Apple M4 Pro", 64, 273, "FACTS §4 [C4]"),
+    "M4 Max (40-core GPU)": Chip("Apple M4 Max (40-core GPU)", 128, 546, "FACTS §4 [C7]"),
+    "M4 Max (32-core GPU, binned)": Chip("Apple M4 Max (32-core GPU, binned)", 128, 410, "FACTS §4 [C8]"),
+}
+
+# The reference device this whole project is written against (FACTS §1, §4).
+REFERENCE_CHIP = "M4 Pro"
+REFERENCE_UNIFIED_MEMORY_GB = 24
+
+
+@dataclass(frozen=True)
+class ApiPrice:
+    """A published API price, per one million tokens, with its source and read date.
+
+    These are the only performance-adjacent numbers we quote directly, and they are
+    quotable precisely because they are published and cited. The local side of any
+    comparison is always [MEASURE].
+    """
+
+    name: str
+    input_usd_per_1m: float
+    output_usd_per_1m: float
+    citation: str
+    read_date: str = READ_DATE
+    note: str = ""
+
+
+# API price references (FACTS §7). Each is [PUBLISHED], date-stamped, and cited.
+# Re-check before publishing; these move.
+API_PRICES = {
+    "gemini-2.5-flash-lite": ApiPrice(
+        "Gemini 2.5 Flash-Lite (Google)", 0.10, 0.40, "FACTS §7 [C19]",
+        note="Google reports retirement scheduled 2026-10-16; cite the date if you quote it.",
+    ),
+    "gemini-3.1-flash-lite": ApiPrice(
+        "Gemini 3.1 Flash-Lite (Google)", 0.25, 1.50, "FACTS §7 [C19]",
+    ),
+    "gemma-3-12b-deepinfra": ApiPrice(
+        "Gemma 3 12B (DeepInfra)", 0.05, 0.10, "FACTS §7 [C20]",
+    ),
+    "gemma-3-27b-deepinfra": ApiPrice(
+        "Gemma 3 27B (DeepInfra)", 0.09, 0.17, "FACTS §7 [C20]",
+    ),
+}
+
+
+# Published quality benchmark scores (FACTS §3 [C1]). These describe what the model
+# knows. They say nothing about how fast it runs locally, and the harness never mixes
+# the two. Kept here only so a surface can quote a score with its citation attached.
+QUALITY_BENCHMARKS = {
+    "MMLU-Pro":       {"31B": 85.2, "26B-A4B": 82.6, "12B": 77.2},
+    "GPQA Diamond":   {"31B": 84.3, "26B-A4B": 82.3, "12B": 78.8},
+    "AIME 2026":      {"31B": 89.2, "26B-A4B": 88.3, "12B": 77.5},
+    "LiveCodeBench v6": {"31B": 80.0, "26B-A4B": 77.1, "12B": 72.0},
+}
+QUALITY_BENCHMARKS_CITATION = "FACTS §3 [C1]"

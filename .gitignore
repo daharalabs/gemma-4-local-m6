@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Environment and secrets — never commit these
+.env
+*.key
+*.token
+
+# Model weights and quantized builds. Pull them with models/download.py and
+# rebuild the rungs with quantize/ladder.py; none of this belongs in git.
+models/weights/
+models/*/
+*.safetensors
+*.gguf
+*.bin
+*.npz
+mlx-*/
+*-mlx-*/
+
+# Benchmark outputs. Every number here is machine-specific and must be
+# regenerated with the harness, so nothing measured is committed.
+results/*.json
+results/*.csv
+results/*.png
+!results/.gitkeep
+
+# Rendered analysis charts
+analysis/*.png
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Test and tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

@@ -1,0 +1,116 @@
+# The Gemma 4 lineup — the pinned registry.
+#
+# Every figure here mirrors FACTS.md §1 and is [PUBLISHED] from the Gemma 4 model
+# card [C1] and the 26B-A4B model repo [C2]. tests/test_registry.py checks this
+# file against those numbers, so the registry and FACTS.md cannot drift apart.
+#
+# repo_id note: only google/gemma-4-26B-A4B is citation-verified (FACTS [C2]). The
+# other four ids follow Google's Gemma-4 naming pattern and carry verified: false —
+# models/download.py warns and asks you to confirm the exact id on Hugging Face
+# before pulling, rather than us asserting an id we did not read from the source.
+#
+# n_layers / n_kv_heads / head_dim are the fields the KV-cache math (FACTS §6)
+# needs. We pin only what FACTS pins (the 26B-A4B layer count); everything else is
+# read from the model's own config.json at run time by harness/roofline.py, which
+# is why those keys say "from_config" here instead of a hand-transcribed number.
+
+# Bytes per parameter for each rung of the ladder (FACTS §5, §6).
+bytes_per_param:
+  full: 2      # BF16 / FP16
+  eight_bit: 1 # INT8 (MLX) / Q8_0 (GGUF) / FP8 (NVIDIA)
+  four_bit: 0.5  # INT4 (MLX) / Q4_K_M (GGUF) / AWQ / GPTQ
+
+reference_machine:
+  name: "Apple M4 Pro, 24GB unified memory"
+  unified_memory_gb: 24
+  memory_bandwidth_gb_s: 273   # FACTS §4 [C4]
+  note: >
+    24GB is the entry unified-memory configuration of the base M4 Pro. Decode at
+    batch 1 is memory-bandwidth bound, so 273 GB/s is the number that sets the
+    single-stream ceiling (FACTS §8).
+
+variants:
+  E2B:
+    repo_id: google/gemma-4-E2B-it
+    verified: false
+    params_total_b: 5.1        # with embeddings
+    params_effective_b: 2.3    # effective
+    kind: dense
+    architecture: "dense + Per-Layer Embeddings"
+    active: dense
+    context: 128000
+    modalities: [text, image, audio]
+    n_layers: from_config
+    n_kv_heads: from_config
+    head_dim: from_config
+
+  E4B:
+    repo_id: google/gemma-4-E4B-it
+    verified: false
+    params_total_b: 8.0        # with embeddings
+    params_effective_b: 4.5    # effective
+    kind: dense
+    architecture: "dense + Per-Layer Embeddings"
+    active: dense
+    context: 128000
+    modalities: [text, image, audio]
+    n_layers: from_config
+    n_kv_heads: from_config
+    head_dim: from_config
+
+  "12B":
+    repo_id: google/gemma-4-12B-it
+    verified: false
+    params_total_b: 11.95
+    params_effective_b: 11.95
+    kind: dense
+    architecture: "dense (Unified)"
+    active: dense
+    context: 256000
+    modalities: [text, image, audio]
+    n_layers: from_config
+    n_kv_heads: from_config
+    head_dim: from_config
+
+  26B-A4B:
+    repo_id: google/gemma-4-26B-A4B
+    verified: true            # FACTS [C2]
+    params_total_b: 25.2
+    active_params_b: 3.8      # activated per token; all 25.2B still resident (FACTS §1 MoE trap)
+    kind: moe
+    architecture: "Mixture-of-Experts"
+    experts_total: 128
+    experts_active: 8
+    shared_experts: 1
+    vision_encoder_params_m: 550
+    sliding_window: 1024
+    vocab_size: 262000
+    context: 256000
+    modalities: [text, image]
+    n_layers: 30             # FACTS §1 [C2]
+    n_kv_heads: from_config
+    head_dim: from_config
+
+  "31B":
+    repo_id: google/gemma-4-31B-it
+    verified: false
+    params_total_b: 30.7
+    params_effective_b: 30.7
+    kind: dense
+    architecture: "dense flagship"
+    active: dense
+    context: 256000
+    modalities: [text, image]
+    n_layers: from_config
+    n_kv_heads: from_config
+    head_dim: from_config
+
+# The subset a 24GB machine can hold by weight memory alone (FACTS §1, §6). This is
+# weights only; the KV cache and runtime overhead lower the real ceiling, which the
+# harness measures.
+fits_in_24gb_weights_only:
+  E2B: [full, eight_bit, four_bit]
+  E4B: [full, eight_bit, four_bit]
+  "12B": [eight_bit, four_bit]        # BF16 ~24GB, no room once overhead is added
+  26B-A4B: [four_bit]                 # ~12.6GB at 4-bit; remember it is total, not active
+  "31B": [four_bit]                   # ~15.4GB at 4-bit, tight once the KV cache grows
