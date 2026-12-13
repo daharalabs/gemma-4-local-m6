@@ -55,7 +55,7 @@ Homepage = "https://github.com/VizuaraAI/gemma-4-local"
 include = ["harness*", "quantize*", "analysis*", "models*"]
 
 [tool.pytest.ini_options]
-addopts = "-q --strict-markers -m 'not hardware'"
+addopts = "-q --strict-markers --import-mode=importlib -m 'not hardware'"
 testpaths = ["tests"]
 markers = [
     "hardware: needs a real Apple Silicon Mac / Metal GPU; runs locally only, never on CI",
