@@ -1,7 +1,7 @@
-"""Peak resident memory and the 24GB spill point.
+"""Peak resident memory and the spill point (the reference machine's 32GB).
 
 "The weights fit" is not "the run fits" (FACTS §6). The KV cache and runtime overhead
-push the resident set above the weight number, and on a 24GB machine there is a
+push the resident set above the weight number, and on a 32GB machine there is a
 context length or a concurrency level where it crosses the line and the OS starts
 swapping. This module measures the real peak with psutil and reports where the spill
 happens, rather than trusting the weights-only arithmetic.

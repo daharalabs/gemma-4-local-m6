@@ -96,8 +96,8 @@ def roofline(
     number.
 
     Worked example (weights only, for intuition, a ceiling not a measurement): Gemma 4
-    12B at 4-bit is 11.95B x 0.5 = ~6.0 GB. On the M4 Pro at 273 GB/s the ceiling is
-    273 / 6.0 = ~45 tokens/sec, an ms/token floor near 22 ms.
+    12B at 4-bit is 11.95B x 0.5 = ~6.0 GB. On the M6 at 170 GB/s the ceiling is
+    170 / 6.0 = ~28 tokens/sec, an ms/token floor near 35 ms.
     """
     weight_bytes = weight_memory_gb(params_billions, rung) * BYTES_PER_GB
     bytes_read = weight_bytes + kv_bytes_per_token
@@ -113,8 +113,8 @@ def roofline(
 
 if __name__ == "__main__":
     # Reproduce the FACTS §8 worked example.
-    rl = roofline(params_billions=11.95, rung="four_bit", memory_bandwidth_gb_s=273)
-    print("Gemma 4 12B @ 4-bit, M4 Pro 273 GB/s (weights only)")
+    rl = roofline(params_billions=11.95, rung="four_bit", memory_bandwidth_gb_s=170)
+    print("Gemma 4 12B @ 4-bit, M6 170 GB/s (weights only)")
     print(f"  weight memory : {weight_memory_gb(11.95, 'four_bit'):.2f} GB")
     print(f"  ceiling       : {rl.tokens_per_sec_ceiling:.1f} tokens/sec  [{rl.label}]")
     print(f"  ms/token floor: {rl.ms_per_token_floor:.1f} ms")

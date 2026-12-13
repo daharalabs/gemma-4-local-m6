@@ -10,7 +10,7 @@ printed next to it. There is no third option for performance claims.
 
 ## 1. The repo — file tree
 
-The repo is a runnable quantization-ladder-and-benchmark harness for Gemma 4 on a 24GB Mac,
+The repo is a runnable quantization-ladder-and-benchmark harness for Gemma 4 on a 32GB Mac,
 plus the two GGUF/NVIDIA export paths. It runs in principle on the reference machine; it never
 ships a fabricated result.
 
@@ -22,7 +22,7 @@ gemma-4-local/
 ├── LICENSE                       Apache 2.0, to match the Gemma 4 weights.
 ├── pyproject.toml                Package metadata + pinned deps (mlx-lm, transformers, psutil, autoawq, gptqmodel).
 ├── requirements.txt              Flat pin of the exact versions the harness was run with.
-├── .env.example                  Names every env var (HF_TOKEN, GEMINI_API_KEY for the cost comparison) — no values.
+├── .env.example                  Names every env var the code reads (HF_TOKEN first) — no values.
 ├── .gitignore                    Excludes weights, *.gguf, results/*.json, .env — nothing heavy or secret in git.
 │
 ├── models/
@@ -44,7 +44,7 @@ gemma-4-local/
 │   │   ├── mlx_runtime.py        Load + generate via mlx-lm; per-token timestamps.
 │   │   ├── llamacpp_runtime.py   Drive llama-cli / llama-server; parse per-token timing.
 │   │   └── base.py               The runtime interface every backend implements (load, generate, timings).
-│   ├── memory.py                 Peak resident memory + live sampling (psutil); flags the 24GB spill point.
+│   ├── memory.py                 Peak resident memory + live sampling (psutil); flags the 32GB spill point.
 │   ├── concurrency.py            Ramp concurrent requests; report max users under a stated p95 ms/token budget.
 │   ├── power.py                  Read wall/GPU power during a run (powermetrics) for the energy-per-token term.
 │   ├── cost.py                   The FACTS §7 crossover: local $/1M-token + break-even N vs each API row.
@@ -83,11 +83,11 @@ palette, stat cards, two-column figure sections, dark code blocks, one mobile br
 spine, each section behind an `.eyebrow` label:
 
 1. **Hero** — "Gemma 4, fully local." One line on the thesis: a quantization ladder plus a
-   benchmark harness that finds where a 24GB Mac beats an API. Buttons: run the harness (repo),
+   benchmark harness that finds where a 32GB Mac beats an API. Buttons: run the harness (repo),
    read the book, the deck.
 2. **The whole idea** — decode at batch 1 is memory-bandwidth bound, so on a Mac's unified
    memory the local question is "which rung fits and how fast does it read." One paragraph.
-3. **The models** — the Gemma 4 lineup table from FACTS §1, with the 24GB-relevant subset
+3. **The models** — the Gemma 4 lineup table from FACTS §1, with the 32GB-relevant subset
    flagged and the MoE memory-trap note stated plainly.
 4. **Method** — the quantization ladder (BF16 → 8-bit → 4-bit), what each rung is on MLX vs
    GGUF vs NVIDIA (FACTS §5), and the harness metrics (TPOT, TTFT, cold-start, memory ceiling,
@@ -114,9 +114,9 @@ page is publicly readable.
 Slidev, the "paper" aesthetic, reusing the book's hand-drawn figures. Section by section:
 
 1. **Cover** — Gemma 4, fully local: the quantization ladder and the crossover.
-2. **§1 · Why local, why now** — open weights, a 24GB Mac, and the one question worth asking.
+2. **§1 · Why local, why now** — open weights, a 32GB Mac, and the one question worth asking.
 3. **§2 · The bottleneck** — batch-1 decode is memory-bandwidth bound; bandwidth is the number.
-4. **§3 · The Gemma 4 lineup** — five variants; which ones a 24GB machine can hold; the MoE trap.
+4. **§3 · The Gemma 4 lineup** — five variants; which ones a 32GB machine can hold; the MoE trap.
 5. **§4 · The quantization ladder** — BF16 → 8-bit → 4-bit; MLX INT8/INT4, GGUF Q8_0/Q4_K_M,
    and why FP8 is an NVIDIA rung, not a Mac one.
 6. **§5 · AWQ and GPTQ** — activation-aware vs second-order 4-bit, and when each is the safer export.
@@ -154,7 +154,7 @@ A book-forge book in the two-surface reader (dark terminal shell + warm-white ar
 **Part III — The harness**
 13. What "fast" means: TPOT, TTFT, and cold start
 14. Building the benchmark: measuring one token at a time
-15. The memory ceiling: what fits in 24GB, and when it spills
+15. The memory ceiling: what fits in 32GB, and when it spills
 16. Concurrency: how many users before the latency budget breaks
 17. The roofline: the ceiling every measurement lives under
 

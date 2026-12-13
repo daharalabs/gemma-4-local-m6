@@ -29,10 +29,10 @@ from models import get_variant
 
 from .concurrency import find_max_users
 from .cost import compute_crossover
-from .hardware import BandwidthUnknownError, resolve_bandwidth
+from .hardware import BandwidthUnknownError, detect_hardware, resolve_bandwidth, sysctl
 from .memory import MemorySampler
 from .power import PowerSampler
-from .references import BYTES_PER_PARAM
+from .references import BYTES_PER_PARAM, REFERENCE_UNIFIED_MEMORY_GB
 from .report import Env, Report, Run, capture_env
 from .roofline import kv_cache_bytes, roofline, weight_memory_gb
 from .runtimes import load_runtime
@@ -81,6 +81,14 @@ def _read_config_dims(model_path: str) -> tuple[int, int, int] | None:
     return None
 
 
+def _memory_limit_gb(arg: float | None, runner=sysctl) -> float:
+    """The spill line: an explicit what-if value, else the detected unified memory."""
+    if arg is not None:
+        return arg
+    detected = detect_hardware(runner).memory_gb
+    return float(detected if detected is not None else REFERENCE_UNIFIED_MEMORY_GB)
+
+
 def run_bench(args: argparse.Namespace) -> Report:
     spec = get_variant(args.variant)
     params_b = spec["params_total_b"]
@@ -121,7 +129,8 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> 
     tpss: list[float] = []
     first_raw: list[float] | None = None
 
-    with PowerSampler() as power, MemorySampler(limit_gb=args.memory_limit_gb) as mem:
+    limit_gb = _memory_limit_gb(args.memory_limit_gb)
+    with PowerSampler() as power, MemorySampler(limit_gb=limit_gb) as mem:
         for _ in range(args.iters):
             res = runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
             tpots.append(res.tpot_ms(warmup=args.warmup))
@@ -262,8 +271,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--memory-limit-gb",
         type=float,
-        default=24.0,
-        help="The spill line (default the 24GB reference).",
+        default=None,
+        help="The spill line in GB (default: the detected unified memory). "
+        "Pass a smaller number for a what-if on a smaller machine.",
     )
     p.add_argument(
         "--bandwidth-gb-s",

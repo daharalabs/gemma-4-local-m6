@@ -10,7 +10,7 @@ Public surface:
 - ``harness.bench``      the CLI: TPOT@1, TTFT, cold-start, tokens/sec.
 - ``harness.roofline``   the [DERIVED] ceiling and the memory arithmetic (FACTS §6, §8).
 - ``harness.cost``       the crossover: local $/1M-token and break-even N (FACTS §7).
-- ``harness.memory``     peak resident memory and the 24GB spill point.
+- ``harness.memory``     peak resident memory and the spill point.
 - ``harness.concurrency`` max concurrent users under a stated p95 latency budget.
 - ``harness.report``     writes results.json, refusing any row missing the envelope.
 """

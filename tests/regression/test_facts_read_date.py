@@ -48,7 +48,7 @@ def test_facts_price_table_matches_api_prices():
 def test_m6_bandwidth_is_cited_to_apple():
     hardware = _section(FACTS, "## 4. Hardware", "## 5.")
     assert "| Apple M6 | 16GB | 153 GB/s |" in hardware
-    assert "| Apple M6 | 24GB or 32GB | 170 GB/s |" in hardware
+    assert "| Apple M6 | 24 or 32 GB | 170 GB/s |" in hardware
     assert "[C21]" in hardware
     c21 = re.search(r"^- \[C21\] .*$", FACTS, re.MULTILINE)
     assert c21 and "https://www.apple.com/" in c21.group(0)

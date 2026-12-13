@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gemma4-local"
 version = "0.1.0"
-description = "A quantization ladder and a benchmark harness that finds where a 24GB Mac beats an API for running Gemma 4 locally. Every performance number is either published-and-cited or measured by the harness on your own hardware."
+description = "A quantization ladder and a benchmark harness that finds where a 32GB Mac beats an API for running Gemma 4 locally. Every performance number is either published-and-cited or measured by the harness on your own hardware."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }

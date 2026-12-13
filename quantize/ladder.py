@@ -14,7 +14,7 @@ depends on the target:
 
 The AWQ and GPTQ 4-bit recipes are exported through their own modules
 (``quantize.awq_export``, ``quantize.gptq_export``) because they run on a CUDA machine,
-not on the Mac; this entry point covers the two rungs a 24GB Mac builds locally.
+not on the Mac; this entry point covers the two rungs a 32GB Mac builds locally.
 """
 
 from __future__ import annotations

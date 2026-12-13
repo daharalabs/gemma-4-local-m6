@@ -12,17 +12,17 @@ from harness.roofline import roofline
 
 
 def test_roofline_worked_example_from_facts_8():
-    # FACTS §8: Gemma 4 12B at 4-bit ~ 6.0 GB; on the M4 Pro at 273 GB/s the ceiling is
-    # ~45 tokens/sec and the ms/token floor is ~22 ms.
-    rl = roofline(params_billions=11.95, rung="four_bit", memory_bandwidth_gb_s=273)
-    assert rl.tokens_per_sec_ceiling == pytest.approx(45.7, abs=1.0)
-    assert rl.ms_per_token_floor == pytest.approx(21.9, abs=1.0)
+    # FACTS §8 [DERIVED]: Gemma 4 12B at 4-bit ~ 6.0 GB; on the M6 at 170 GB/s the ceiling is
+    # 170 / 5.975 = ~28.5 tokens/sec and the ms/token floor is ~35 ms.
+    rl = roofline(params_billions=11.95, rung="four_bit", memory_bandwidth_gb_s=170)
+    assert rl.tokens_per_sec_ceiling == pytest.approx(170 / 5.975, rel=0.01)
+    assert rl.ms_per_token_floor == pytest.approx(35.1, abs=0.5)
     assert "ceiling" in rl.label.lower()
 
 
 def test_kv_lowers_the_ceiling():
-    weights_only = roofline(11.95, "four_bit", 273).tokens_per_sec_ceiling
-    with_kv = roofline(11.95, "four_bit", 273, kv_bytes_per_token=1_000_000).tokens_per_sec_ceiling
+    weights_only = roofline(11.95, "four_bit", 170).tokens_per_sec_ceiling
+    with_kv = roofline(11.95, "four_bit", 170, kv_bytes_per_token=1_000_000).tokens_per_sec_ceiling
     assert with_kv < weights_only
 
 
