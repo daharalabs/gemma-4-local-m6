@@ -12,6 +12,7 @@ drift, so re-check them before publishing anything that quotes a crossover.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 # The date the price and hardware facts below were read from their sources.
@@ -35,15 +36,37 @@ class Chip:
     citation: str
 
 
-# Apple Silicon memory bandwidth (FACTS §4 [C4][C7][C8]). At batch 1, single-stream
+# Apple M6 memory bandwidth by unified-memory size in GB (FACTS §4 [C21]): 16 GB = 153,
+# 24 and 32 GB = 170. Apple lists no other M6 configuration.
+M6_BANDWIDTH_GB_S_BY_MEMORY_GB = {16: 153, 24: 170, 32: 170}
+
+# Apple Silicon memory bandwidth (FACTS §4 [C21][C4][C7][C8]). At batch 1, single-stream
 # decode is memory-bandwidth bound, so this is the number that sets the ceiling.
 CHIPS = {
+    "M6 (16GB)": Chip("Apple M6 (16GB)", 16, M6_BANDWIDTH_GB_S_BY_MEMORY_GB[16], "FACTS §4 [C21]"),
+    "M6 (24GB or 32GB)": Chip(
+        "Apple M6 (24GB or 32GB)", 32, M6_BANDWIDTH_GB_S_BY_MEMORY_GB[32], "FACTS §4 [C21]"
+    ),
+
+    # historical comparison only: the M4 family this project was first written against.
     "M4 Pro": Chip("Apple M4 Pro", 64, 273, "FACTS §4 [C4]"),
     "M4 Max (40-core GPU)": Chip("Apple M4 Max (40-core GPU)", 128, 546, "FACTS §4 [C7]"),
     "M4 Max (32-core GPU, binned)": Chip(
         "Apple M4 Max (32-core GPU, binned)", 128, 410, "FACTS §4 [C8]"
     ),
 }
+
+
+def bandwidth_for(chip: str, memory_gb: int | None) -> int | None:
+    """Published bandwidth for a detected chip name and memory size, else ``None``.
+
+    Only the M6 is looked up (by memory size); the M4 rows above are comparison data, not
+    detection targets. ``None`` means "unknown", never "zero" or a guess.
+    """
+    if memory_gb is None or not re.search(r"\bM6\b", chip):
+        return None
+    return M6_BANDWIDTH_GB_S_BY_MEMORY_GB.get(memory_gb)
+
 
 # The reference device this whole project is written against (FACTS §1, §4).
 REFERENCE_CHIP = "M4 Pro"

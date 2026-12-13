@@ -10,24 +10,16 @@ from __future__ import annotations
 
 import json
 import platform
-import subprocess
 import sys
+import warnings
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 
-from .references import CHIPS
+from .hardware import Runner, detect_hardware, sysctl
 
 
 class IncompleteEnvelopeError(RuntimeError):
     """Raised when a run is missing a required reproducibility field."""
-
-
-def _sysctl(key: str) -> str | None:
-    try:
-        out = subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=5)
-        return out.stdout.strip() or None
-    except Exception:
-        return None
 
 
 @dataclass
@@ -43,7 +35,7 @@ class Env:
     python: str | None = None
     power_source: str | None = None
 
-    def validate(self) -> None:
+    def validate(self, require_bandwidth: bool = False) -> None:
         missing = [k for k in ("chip", "runtime", "runtime_version") if not getattr(self, k)]
         if missing or self.runtime_version == "unknown":
             raise IncompleteEnvelopeError(
@@ -52,24 +44,32 @@ class Env:
                 "A number without its runtime version and chip is not reproducible "
                 "and does not ship (FACTS §9)."
             )
+        if require_bandwidth and self.memory_bandwidth_gb_s is None:
+            raise IncompleteEnvelopeError(
+                "no roofline without memory bandwidth: it was not detected for this chip "
+                "and memory size; pass --bandwidth-gb-s (FACTS §4)."
+            )
 
 
-def capture_env(runtime: str, runtime_version: str, power_source: str | None = None) -> Env:
+def capture_env(
+    runtime: str,
+    runtime_version: str,
+    power_source: str | None = None,
+    bandwidth_override: int | None = None,
+    runner: Runner = sysctl,
+) -> Env:
     """Detect the machine and build the envelope.
 
-    Chip and unified memory are read from ``sysctl`` on macOS. If the chip name matches
-    a known Apple Silicon part, its published memory bandwidth (FACTS §4) is attached so
-    the roofline can use the real number instead of a guess.
+    Chip, unified memory and (for a known chip and memory size) the published bandwidth
+    come from ``detect_hardware``. ``bandwidth_override`` wins over detection. If neither
+    gives a figure the field stays ``None`` and detection warnings are emitted.
     """
-    chip = _sysctl("machdep.cpu.brand_string") or platform.processor() or ""
-    memsize = _sysctl("hw.memsize")
-    unified_gb = round(int(memsize) / 1_000_000_000) if memsize and memsize.isdigit() else None
-
-    bandwidth = None
-    for key, spec in CHIPS.items():
-        if key.split()[0] in chip and key.split()[1] in chip:  # e.g. "M4" and "Pro"
-            bandwidth = spec.memory_bandwidth_gb_s
-            break
+    hw = detect_hardware(runner)
+    chip = hw.chip or platform.processor() or ""
+    bandwidth = bandwidth_override if bandwidth_override is not None else hw.bandwidth_gb_s
+    if bandwidth is None:
+        for w in hw.warnings:
+            warnings.warn(w, stacklevel=2)
 
     mac_ver = platform.mac_ver()[0]
     os_str = f"macOS {mac_ver}" if mac_ver else f"{platform.system()} {platform.release()}"
@@ -78,7 +78,7 @@ def capture_env(runtime: str, runtime_version: str, power_source: str | None = N
         chip=chip,
         runtime=runtime,
         runtime_version=runtime_version,
-        unified_memory_gb=unified_gb,
+        unified_memory_gb=hw.memory_gb,
         memory_bandwidth_gb_s=bandwidth,
         os=os_str,
         python=sys.version.split()[0],
@@ -109,7 +109,7 @@ class Report:
     env: Env
     runs: list[Run] = field(default_factory=list)
     derived: dict = field(default_factory=dict)
-    schema_version: str = "1.0"
+    schema_version: str = "1.1"
 
     labels: dict = field(
         default_factory=lambda: {

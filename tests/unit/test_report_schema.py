@@ -8,16 +8,16 @@ import json
 
 import pytest
 
-from harness.report import Env, IncompleteEnvelopeError, Report, Run
+from harness.report import Env, IncompleteEnvelopeError, Report, Run, capture_env
 
 
 def _complete_env() -> Env:
     return Env(
-        chip="Apple M4 Pro",
+        chip="Apple M6",
         runtime="mlx-lm",
         runtime_version="0.18.2",
-        unified_memory_gb=24,
-        memory_bandwidth_gb_s=273,
+        unified_memory_gb=32,
+        memory_bandwidth_gb_s=170,
         os="macOS 15.5",
         python="3.11.9",
     )
@@ -77,3 +77,33 @@ def test_labels_block_names_the_three_kinds():
     report = Report(env=_complete_env())
     labels = report.to_dict()["labels"]
     assert set(labels) == {"published", "measure", "derived"}
+
+
+def test_schema_version_is_1_1(tmp_path):
+    report = Report(env=_complete_env())
+    report.add_run(_sample_run())
+    out = tmp_path / "results.json"
+    report.write(str(out))
+    assert json.loads(out.read_text())["schema_version"] == "1.1"
+
+
+def test_roofline_requires_bandwidth():
+    env = _complete_env()
+    env.memory_bandwidth_gb_s = None
+    env.validate()  # the plain envelope gate does not need it
+    with pytest.raises(IncompleteEnvelopeError, match="bandwidth"):
+        env.validate(require_bandwidth=True)
+
+
+def _canned(key: str) -> str | None:
+    return {"machdep.cpu.brand_string": "Apple M6", "hw.memsize": str(32 * 2**30)}.get(key)
+
+
+def test_capture_env_detects_m6_bandwidth():
+    env = capture_env("mlx-lm", "0.1", runner=_canned)
+    assert (env.chip, env.unified_memory_gb, env.memory_bandwidth_gb_s) == ("Apple M6", 32, 170)
+
+
+def test_capture_env_override_wins():
+    env = capture_env("mlx-lm", "0.1", bandwidth_override=99, runner=_canned)
+    assert env.memory_bandwidth_gb_s == 99
