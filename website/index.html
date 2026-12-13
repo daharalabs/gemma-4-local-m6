@@ -231,7 +231,7 @@
     <div class="lede">
       <p class="eyebrow">Why it matters</p>
       <h2><span class="soft">Single-stream speed is</span> a memory problem</h2>
-      <p>At batch 1, decoding one token means reading the model's weights out of memory once. So single-stream speed tracks memory bandwidth far more than it tracks raw compute. A Mac helps here because its unified memory lets the GPU read weights at full bandwidth with no copy from host to device, so it holds its own against a discrete GPU of the same VRAM for local single-stream inference. The reference machine is a 32GB Apple M4 Pro at 273 GB/s (FACTS &sect;1, &sect;4).</p>
+      <p>At batch 1, decoding one token means reading the model's weights out of memory once. So single-stream speed tracks memory bandwidth far more than it tracks raw compute. A Mac helps here because its unified memory lets the GPU read weights at full bandwidth with no copy from host to device, so it holds its own against a discrete GPU of the same VRAM for local single-stream inference. The reference machine is a 32GB Apple M6 at 170 GB/s (FACTS &sect;1, &sect;4).</p>
       <p>That makes the local question small and concrete: which rung of the ladder fits in 32GB, and how fast does it read? The roofline tells you the ceiling; the harness tells you the floor; the gap between them is the efficiency story you can tell without inventing a number. Knowing that gap is what lets you decide, honestly, when to keep a workload on the machine and when the API wins.</p>
     </div>
   </div>
