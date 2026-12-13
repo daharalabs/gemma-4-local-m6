@@ -75,5 +75,5 @@ source = ["harness", "models", "quantize", "analysis"]
 
 [tool.coverage.report]
 # The measured baseline (14.63% when measured at baseline import) floored to an int; ratchet up as tests are added.
-fail_under = 14
+fail_under = 18
 exclude_also = ["pragma: no cover"]
