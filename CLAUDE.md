@@ -15,8 +15,9 @@ milestone through the PR loop, update `docs/HANDOFF.md` in your last PR, then st
 ## The PR loop (every change, no exceptions after the baseline commit)
 1. An issue exists; the PR body has `Closes #<n>`.
 2. Branch `<type>/<n>-<slug>` from `main`; test-first (TDD: watch the test fail); run `ruff check .`
-   and `pytest --cov` locally, and scan what you are about to push with
-   `gitleaks git --pre-commit --staged --redact --no-banner` (before every commit), before pushing. Conventional Commits; the PR title must match
+   and `pytest --cov` locally. Secret scan (`brew install gitleaks`): before each commit run
+   `gitleaks git --pre-commit --staged --redact --no-banner`; before pushing run
+   `gitleaks git --redact --no-banner --log-opts="origin/main..HEAD"`. Conventional Commits; the PR title must match
    `feat|fix|chore|docs|test|ci|refactor(scope)?: ...` (CI `pr-title` enforces it).
 3. Open the PR from `.github/pull_request_template.md`.
 4. Wait for CI: `gh pr checks <n> --watch`. Required checks: `lint`, `test (ubuntu-latest|macos-latest, 3.11|3.12)`,

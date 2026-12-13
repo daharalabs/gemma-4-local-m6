@@ -89,15 +89,28 @@ def test_coverage_floor_configured():
 
 
 def test_env_variants_are_ignored_but_the_example_is_not():
-    """`.env.local` and friends (e.g. what `vercel env pull` writes) must not be stageable."""
+    """`.env.local` and friends (e.g. what `vercel env pull` writes) must not be stageable,
+    while the example file stays trackable. Rules come from the repo's own `.gitignore` only
+    (no global excludes, no .git/info/exclude), and `--no-index` makes tracked paths count."""
     try:
-        subprocess.run(["git", "rev-parse", "--git-dir"], cwd=ROOT, capture_output=True, check=True)
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout.strip()  # fmt: skip
     except (FileNotFoundError, subprocess.CalledProcessError):
         pytest.skip("not a git checkout (or git unavailable)")
+    if Path(top).resolve() != ROOT:
+        pytest.skip("repo is nested inside another git checkout")
 
     def ignored(path: str) -> bool:
-        return subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0
+        result = subprocess.run(
+            ["git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "-q", path],
+            cwd=ROOT,
+        )  # fmt: skip
+        assert result.returncode in (0, 1), f"git check-ignore failed ({result.returncode})"
+        return result.returncode == 0
 
     for secret in (".env", ".env.local", ".env.production", "website/.env.local"):
         assert ignored(secret), f"{secret} must be git-ignored"
-    assert not ignored(".env.example"), ".env.example must stay trackable"
+    for example in (".env.example", "website/.env.example"):
+        assert not ignored(example), f"{example} must stay trackable"
