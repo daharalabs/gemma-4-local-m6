@@ -134,7 +134,7 @@ bandwidth". [C21] The reference machine here has 32GB, so its published bandwidt
 **170 GB/s**. The bandwidth is a published figure; this repo does not measure it.
 
 **Apple M4 family, historical comparison only** (**[PUBLISHED]**, Apple newsroom and tech
-specs) [C4][C7][C8]:
+specs) [C4][C7][C8]: <!-- historical -->
 
 | Chip | Max unified memory | Memory bandwidth |
 |---|---|---|
@@ -364,4 +364,4 @@ above the break-even volume, the API wins below it).
 figures were checked against the Hugging Face model card, because ai.google.dev now redirects the
 model card to a non-Google host that was not used); M4 historical rows, model and quantization
 facts otherwise as read 2026-07-24. Re-verify prices and any leaderboard score before a surface
-goes public.*
+goes public.* <!-- historical -->
