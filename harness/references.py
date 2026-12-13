@@ -48,12 +48,11 @@ CHIPS = {
         "Apple M6 (24 or 32 GB)", 32, M6_BANDWIDTH_GB_S_BY_MEMORY_GB[32], "FACTS §4 [C21]"
     ),
 
-    # historical comparison only: the M4 family this project was first written against.
-    "M4 Pro": Chip("Apple M4 Pro", 64, 273, "FACTS §4 [C4]"),
-    "M4 Max (40-core GPU)": Chip("Apple M4 Max (40-core GPU)", 128, 546, "FACTS §4 [C7]"),
-    "M4 Max (32-core GPU, binned)": Chip(
-        "Apple M4 Max (32-core GPU, binned)", 128, 410, "FACTS §4 [C8]"
-    ),
+    # Historical comparison only: the family this project was first written against.
+    # Each row carries its own marker (the drift test scopes markers to one line here).
+    "M4 Pro": Chip("Apple M4 Pro", 64, 273, "FACTS §4 [C4]"),  # historical
+    "M4 Max 40c": Chip("Apple M4 Max 40c GPU", 128, 546, "FACTS §4 [C7]"),  # historical
+    "M4 Max 32c": Chip("Apple M4 Max 32c GPU", 128, 410, "FACTS §4 [C8]"),  # historical
 }
 
 

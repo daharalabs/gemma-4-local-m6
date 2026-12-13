@@ -1,13 +1,15 @@
 """The reference machine is Apple M6 / 32 GB / 170 GB/s. "M4", "273" and "24GB" may appear only
-where a historical marker covers them: ``<!-- historical -->`` in Markdown/HTML, ``# historical``
-(lowercase, after whitespace) in Python/YAML/shell. A marker covers its own *unit*: a list item or
-table row (with its indented continuation lines), or else the whole blank-line-separated paragraph
-(lint reflow splits sentences across lines, so prose cannot be line-based). A marker never leaks
-into a sibling list item, table row or paragraph.
+where a historical marker covers them. In Markdown a marker (``<!-- historical -->``) covers its
+own *unit*: a list item or table row (with indented continuation lines), or else the whole
+blank-line-separated paragraph (lint reflow splits prose across lines, so prose cannot be
+line-based). In every other file (Python, YAML, HTML, ...) a marker covers only its own physical
+line: ``# historical`` after whitespace (not in HTML/Markdown) or ``<!-- historical -->``. A marker
+never leaks into a sibling unit or line.
 
 Only git-tracked files are scanned (so a local run sees what CI sees, and never opens downloaded
-weights, results or caches); a directory walk is the fallback outside a git checkout. Meta files
-that name the banned strings in order to forbid them are skipped (``META_FILES``/``META_DIRS``)."""
+weights, results or caches), which also means a brand-new file is invisible until ``git add``.
+A directory walk is used only outside a git checkout. Meta files that name the banned strings in
+order to forbid them are skipped (``META_FILES``/``META_DIRS``)."""
 
 from __future__ import annotations
 
@@ -27,11 +29,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # 24GB with a left boundary (not 224GB / 1024GB).
 BANNED = re.compile(
     r"(?<![\w/+])(?<!d=\")(?<!d=')M4\b"
-    r"|(?<![\w.,$-])273(?:\s*GB/?s|(?![\w,-]|\.\d))"
+    r"|(?<![\w$-])(?<!\d[.,])273(?:\s*GB/?s|(?![\w-]|[.,]\d))"
     r"|(?<!\w)24GB"
 )
-HISTORICAL = re.compile(r"<!--\s*historical\s*-->|(?:^|\s)#[ \t]+historical\b", re.MULTILINE)
-BULLET = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+HTML_MARKER = re.compile(r"<!--\s*historical\s*-->")
+HASH_MARKER = re.compile(r"(?:^|\s)#[ \t]+historical\b")
+MARKDOWN = {".md", ".markdown"}
+NO_HASH_MARKER = MARKDOWN | {".html", ".htm"}  # '#' starts headings/URL fragments there
+TEXT_SUFFIXES = {
+    ".md", ".py", ".yml", ".yaml", ".toml", ".html", ".txt", ".json", ".cfg", ".sh", ".ini",
+}
+# A list item, numbered item, or any line holding a table cell separator is its own unit.
+BULLET = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s)|.*\|")  # used with .match
 
 SKIP_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache",
@@ -67,8 +76,8 @@ def _candidates(root: Path) -> list[Path]:
                 ["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True
             ).stdout.decode()
             return [root / n for n in out.split("\0") if n]
-        except (OSError, subprocess.CalledProcessError):
-            pass  # fall through to the walk
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise RuntimeError(f"{root} has a .git but `git ls-files` failed: {exc}") from exc
     return [
         p for p in sorted(root.rglob("*"))
         if p.is_file() and not set(p.relative_to(root).parts[:-1]) & SKIP_DIRS
@@ -86,6 +95,7 @@ def scan_files(root: Path) -> list[Path]:
             continue
         if (
             small
+            and not path.is_symlink()
             and not _is_private(path.name)
             and rel not in META_FILES
             and not rel.startswith(META_DIRS)
@@ -115,17 +125,35 @@ def _units(lines: list[str]) -> list[tuple[int, list[str]]]:
     return [(start, unit) for start, unit, _ in units]
 
 
+def _covered(text: str, suffix: str) -> bool:
+    return bool(HTML_MARKER.search(text)) or (
+        suffix not in NO_HASH_MARKER and bool(HASH_MARKER.search(text))
+    )
+
+
 def find_drift(root: Path) -> list[str]:
-    """Return ``"path:line: text"`` for every banned hit not covered by a historical marker."""
+    """Return ``"path:line: text"`` for every banned hit not covered by a historical marker.
+
+    A text file that is not valid UTF-8 is itself reported (it would silently disable the check).
+    """
     hits: list[str] = []
     for path in scan_files(root):
+        rel = path.relative_to(root).as_posix()
         try:
             text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue  # binary or unreadable: not prose
-        rel = path.relative_to(root).as_posix()
-        for start, unit in _units(text.splitlines()):
-            if HISTORICAL.search("\n".join(unit)):
+        except UnicodeDecodeError:
+            if path.suffix in TEXT_SUFFIXES:
+                hits.append(f"{rel}:1: not valid UTF-8, so it cannot be checked")
+            continue  # anything else is binary, not prose
+        except OSError:
+            continue
+        lines = text.split("\n")
+        if path.suffix in MARKDOWN:
+            units = _units(lines)
+        else:
+            units = [(i, [line]) for i, line in enumerate(lines)]
+        for start, unit in units:
+            if _covered("\n".join(unit), path.suffix):
                 continue
             for offset, line in enumerate(unit):
                 for m in BANNED.finditer(line):
@@ -183,11 +211,97 @@ def test_workflow_sha_containing_273_is_fine_but_a_real_273_is_not(tmp_path):
     assert len(find_drift(tmp_path)) == 1
 
 
-def test_historical_marker_covers_its_reflowed_paragraph(tmp_path):
+def test_markdown_marker_covers_its_reflowed_paragraph(tmp_path):
     reflowed = "The older reference was a 24GB\nApple M4 Pro at\n273 GB/s. <!-- historical -->\n"
     _write(tmp_path, "a.md", reflowed)
-    _write(tmp_path, "b.py", "# historical comparison only\nA = 'M4 Pro'\nB = 273\n")
     assert find_drift(tmp_path) == []
+
+
+def test_python_marker_covers_only_its_own_line(tmp_path):
+    src = (
+        "CHIPS = {\n"
+        '    "M4 Pro": Chip("x", 64, 273, "c"),  # historical\n'
+        '    "M6 Pro": Chip("x", 1, 273, "z"),\n'
+        "}\n"
+        'REF = "M4 Pro"\n'
+    )
+    _write(tmp_path, "references.py", src)
+    assert find_drift(tmp_path) == [
+        "references.py:3: 273",
+        "references.py:5: M4",
+    ]
+
+
+def test_yaml_mapping_sibling_is_not_covered(tmp_path):
+    _write(tmp_path, "c.yml", "env:\n  OLD: 1 # historical\n  BW: 273 GB/s\n  CHIP: M4 Pro\n")
+    assert find_drift(tmp_path) == ["c.yml:3: 273 GB/s", "c.yml:4: M4"]
+
+
+def test_html_marker_covers_only_its_own_line(tmp_path):
+    html = (
+        "<ul>\n"
+        "  <li>M4 Pro <!-- historical --></li>\n"
+        "  <li>a new M4 Max source</li>\n"
+        "</ul>\n"
+        "<h2>M4 Pro at 273 GB/s</h2>\n"
+    )
+    _write(tmp_path, "index.html", html)
+    assert [h.split(": ")[0] for h in find_drift(tmp_path)] == [
+        "index.html:3", "index.html:5", "index.html:5",
+    ]
+
+
+def test_hash_marker_is_not_an_html_marker_and_vice_versa(tmp_path):
+    _write(tmp_path, "a.html", "<p>M4 # historical</p>\n")
+    _write(tmp_path, "a.py", "X = 'M4'  # <!-- not-it -->\n")
+    assert len(find_drift(tmp_path)) == 2
+
+
+def test_table_without_leading_pipes_is_split_per_row(tmp_path):
+    table = "Chip | BW\n--- | ---\nM4 Pro <!-- historical --> | 273 GB/s\nM4 Max | 546 GB/s\n"
+    _write(tmp_path, "a.md", table)
+    assert find_drift(tmp_path) == ["a.md:4: M4"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Chip('Apple X', 64, 273, 'src')", "{'bw': 273, 'mem': 64}", "bw: [273, 546]", "x,273\ny,3"],
+)
+def test_a_273_next_to_a_comma_is_still_flagged(tmp_path, text):
+    _write(tmp_path, "a.txt", text + "\n")
+    assert len(find_drift(tmp_path)) == 1
+
+
+def test_digit_adjacent_commas_and_periods_still_protect(tmp_path):
+    _write(tmp_path, "a.txt", "1,273 and 0.273 and 273,5 and 273.4 and 27,3\n")
+    assert find_drift(tmp_path) == []
+
+
+def test_markdown_h1_named_historical_does_not_exempt(tmp_path):
+    _write(tmp_path, "a.md", "# historical notes\nM4 here\n")
+    assert len(find_drift(tmp_path)) == 1
+
+
+def test_a_text_file_that_is_not_utf8_is_reported_not_skipped(tmp_path):
+    (tmp_path / "FACTS.md").write_bytes(b"an em\x97dash\nM4\n")
+    assert find_drift(tmp_path) == ["FACTS.md:1: not valid UTF-8, so it cannot be checked"]
+
+
+def test_symlinks_are_not_followed(tmp_path):
+    _write(tmp_path, "target.txt", "M4\n")
+    (tmp_path / "link.md").symlink_to(tmp_path / "target.txt")
+    assert [h.split(":")[0] for h in find_drift(tmp_path)] == ["target.txt"]
+
+
+def test_line_numbers_ignore_unicode_line_separators(tmp_path):
+    _write(tmp_path, "a.md", "a\x0cb\u2028c\n\nM4\n")
+    assert find_drift(tmp_path) == ["a.md:3: M4"]
+
+
+def test_a_git_checkout_whose_ls_files_fails_raises(tmp_path):
+    (tmp_path / ".git").write_text("not a repository\n")
+    with pytest.raises(RuntimeError, match="ls-files"):
+        find_drift(tmp_path)
 
 
 @pytest.mark.parametrize("blank", ["\n\n", "\n \t\n", "\n\xa0\n", "\n\x0c\n"])
@@ -303,8 +417,10 @@ def _facts_section(start: str, end: str) -> str:
 BANDWIDTH = re.compile(r"(\d+(?:\.\d+)?)\s*GB/s")
 
 
-def test_readme_bandwidths_are_published_in_facts():
-    published = {float(n) for n in BANDWIDTH.findall(_facts_section("\n## 4.", "\n## 5."))}
+def test_readme_bandwidths_are_the_published_m6_figures():
+    m6_table = _facts_section("**Apple M6", "**Apple M4")
+    published = {float(n) for n in BANDWIDTH.findall(m6_table)}
+    assert published == {153.0, 170.0}, "FACTS §4 M6 table changed; update this test"
     stated = {float(n) for n in BANDWIDTH.findall(_readme())}
     assert float(reference_bandwidth_gb_s()) in stated, "README must state the reference bandwidth"
     assert stated <= published, f"README states bandwidths FACTS §4 does not: {stated - published}"

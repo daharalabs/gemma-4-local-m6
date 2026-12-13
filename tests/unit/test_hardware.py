@@ -61,7 +61,7 @@ def test_failed_sysctl_never_raises():
 
 def test_m4_is_not_given_a_bandwidth_by_memory_size():
     # historical comparison chip: detection must not look it up
-    assert bandwidth_for("Apple M4 Pro", 24) is None
+    assert bandwidth_for("Apple M4 Pro", 24) is None  # historical
 
 
 def test_bandwidth_for_matches_the_word_m6_only():
