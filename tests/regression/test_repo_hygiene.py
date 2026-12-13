@@ -86,3 +86,18 @@ def test_coverage_floor_configured():
     floor = _pyproject()["tool"]["coverage"]["report"]["fail_under"]
     assert isinstance(floor, int | float) and not isinstance(floor, bool)
     assert floor >= BASELINE_COVERAGE_FLOOR, "the coverage floor must never be lowered"
+
+
+def test_env_variants_are_ignored_but_the_example_is_not():
+    """`.env.local` and friends (e.g. what `vercel env pull` writes) must not be stageable."""
+    try:
+        subprocess.run(["git", "rev-parse", "--git-dir"], cwd=ROOT, capture_output=True, check=True)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        pytest.skip("not a git checkout (or git unavailable)")
+
+    def ignored(path: str) -> bool:
+        return subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0
+
+    for secret in (".env", ".env.local", ".env.production", "website/.env.local"):
+        assert ignored(secret), f"{secret} must be git-ignored"
+    assert not ignored(".env.example"), ".env.example must stay trackable"

@@ -15,7 +15,8 @@ milestone through the PR loop, update `docs/HANDOFF.md` in your last PR, then st
 ## The PR loop (every change, no exceptions after the baseline commit)
 1. An issue exists; the PR body has `Closes #<n>`.
 2. Branch `<type>/<n>-<slug>` from `main`; test-first (TDD: watch the test fail); run `ruff check .`
-   and `pytest --cov` locally before pushing. Conventional Commits; the PR title must match
+   and `pytest --cov` locally, and scan what you are about to push with
+   `gitleaks git --pre-commit --staged --redact --no-banner` (before every commit), before pushing. Conventional Commits; the PR title must match
    `feat|fix|chore|docs|test|ci|refactor(scope)?: ...` (CI `pr-title` enforces it).
 3. Open the PR from `.github/pull_request_template.md`.
 4. Wait for CI: `gh pr checks <n> --watch`. Required checks: `lint`, `test (ubuntu-latest|macos-latest, 3.11|3.12)`,
@@ -50,5 +51,7 @@ results file) or [DERIVED] (marked as a ceiling). Never invent tokens/sec, ms/to
 - Python 3.12 via `uv` (`uv venv --python 3.12 .venv`, then `uv pip install -e '.[analysis,dev]'`);
   package minimum is 3.11. CI installs `.[dev]` only, never the `mlx` extra, so importing must work without MLX.
 - Plain `pytest` skips `hardware` tests; run CI's exact command with `pytest --cov` (the floor is
-  `fail_under` in `pyproject.toml`; raise it, never lower it). Test layers: `tests/{unit,integration,e2e,regression}`.
+  `fail_under` in `pyproject.toml`). Ratchet: a PR that adds tests sets `fail_under = floor(total %)` and
+  raises `BASELINE_COVERAGE_FLOOR` in `tests/regression/test_repo_hygiene.py` to match; never lower either.
+  Design §9 (floor = measured baseline) overrides the "85%" in §5 and §7. Test layers: `tests/{unit,integration,e2e,regression}`.
 - Real runs are local only (no Metal on CI) and their results are the evidence.
