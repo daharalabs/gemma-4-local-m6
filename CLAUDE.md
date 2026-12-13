@@ -5,8 +5,8 @@
 Slidev deck and a book. Imported from the Vizuara AI Labs starter (Apache-2.0). Design:
 `docs/superpowers/specs/2026-12-14-m6-capstone-design.md`. Plan history: `docs/superpowers/plans/`.
 
-**Reference machine.** Apple M6, 32 GB unified memory, 170 GB/s bandwidth. The 170 GB/s figure is
-[PUBLISHED] but not yet verified or cited; S2 does that. Until then do not present it as verified.
+**Reference machine.** Apple M6, 32 GB unified memory, 170 GB/s bandwidth. The 170 GB/s figure is an
+unverified claim until S2 re-reads it on apple.com and cites it in FACTS; do not present it as verified.
 
 ## Start and stop of a session
 Read `docs/HANDOFF.md`, then your milestone's issues (`docs/ROADMAP.md` lists them). Do **one**
@@ -15,7 +15,8 @@ milestone through the PR loop, update `docs/HANDOFF.md` in your last PR, then st
 ## The PR loop (every change, no exceptions after the baseline commit)
 1. An issue exists; the PR body has `Closes #<n>`.
 2. Branch `<type>/<n>-<slug>` from `main`; test-first (TDD: watch the test fail); run `ruff check .`
-   and `pytest --cov` locally before pushing. Conventional Commits; PR title is a Conventional Commit.
+   and `pytest --cov` locally before pushing. Conventional Commits; the PR title must match
+   `feat|fix|chore|docs|test|ci|refactor(scope)?: ...` (CI `pr-title` enforces it).
 3. Open the PR from `.github/pull_request_template.md`.
 4. Wait for CI: `gh pr checks <n> --watch`. Required checks: `lint`, `test (ubuntu-latest|macos-latest, 3.11|3.12)`,
    `secrets`, `links`, `pr-title`. `main` is protected: no direct pushes, squash merges only.
@@ -27,7 +28,13 @@ milestone through the PR loop, update `docs/HANDOFF.md` in your last PR, then st
 
 ## Model rule (overrides any global "reviews use Opus xhigh" default for this repo)
 Per-PR review: Sonnet, high effort. The whole-project review in S16: Opus, high effort.
-Execution subagents: Sonnet, high effort.
+Execution subagents: Sonnet, high effort. Reviewer call: `model: "sonnet"`, `effort: "high"`.
+
+## Git identity and trailers
+Commit as `sourav-dhar` with the noreply email `<numeric id>+sourav-dhar@users.noreply.github.com`
+(`gh api user --jq .id`); never put a personal email in history. Commits end with
+`Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`; PR bodies end with
+`🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
 ## Secrets
 Never read, print, cat, source or grep `.env`; it holds live keys and is git-ignored. Use the
@@ -35,8 +42,8 @@ Never read, print, cat, source or grep `.env`; it holds live keys and is git-ign
 environment values. gitleaks gates CI over full history.
 
 ## Honesty rule (FACTS.md section 0)
-Every number is PUBLISHED (with citation), MEASURED (with a reproduce command and a committed
-results file) or DERIVED (marked as a ceiling). Never invent tokens/sec, ms/token or memory figures.
+Every number is [PUBLISHED] (with a citation), [MEASURE] (with a reproduce command and a committed
+results file) or [DERIVED] (marked as a ceiling). Never invent tokens/sec, ms/token or memory figures.
 "M4", "273" and "24GB" may appear only as labelled historical comparison.
 
 ## Practicalities

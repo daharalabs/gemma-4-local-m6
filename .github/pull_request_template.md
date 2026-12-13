@@ -14,6 +14,6 @@ Closes #
 
 ## Review checklist
 - [ ] PR title is a Conventional Commit and the body has `Closes #<issue>`
-- [ ] CI is green (all 8 required checks)
+- [ ] CI is green (every required check)
 - [ ] "AI review (Sonnet)" is posted and its material findings are fixed or answered
 - [ ] No `.env` content, token or invented number in the diff

@@ -8,7 +8,7 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 |---|---|---|---|
 | S1 Bootstrap | #1 | Lint, test layout and coverage floor | done, PR #45 |
 | S1 Bootstrap | #2 | GitHub Actions CI | done, PR #46 |
-| S1 Bootstrap | #3 | Scaffolding: templates, .env.example, CLAUDE.md, HANDOFF, ROADMAP, authorship | done, this PR |
+| S1 Bootstrap | #3 | Scaffolding: templates, .env.example, CLAUDE.md, HANDOFF, ROADMAP, authorship | done, PR #47 |
 | S2 M6 retarget | #4 | Verify and cite M6 bandwidth, re-read prices and Gemma facts, bump READ_DATE | todo |
 | S2 M6 retarget | #5 | Injectable hardware detection, CHIPS M6 rows and results schema 1.1 | todo |
 | S2 M6 retarget | #6 | Retarget registry, references, README, SPEC and website to M6 | todo |
