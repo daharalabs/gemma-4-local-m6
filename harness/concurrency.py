@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 
 from .runtimes.base import GenerationResult
 
+DEFAULT_LEVELS = [1, 2, 4, 8, 16, 32, 64]
+
 
 def percentile(values: Sequence[float], pct: float) -> float:
     """Nearest-rank percentile: ``sorted(values)[ceil(pct * n / 100) - 1]``. ``pct`` in [0, 100].
@@ -187,9 +189,14 @@ def find_max_users(
     ``stop_at_first_fail=False`` the ramp keeps going so the whole curve is on file; the
     headline still stops at the first failure.
     """
-    requested = levels or [1, 2, 4, 8, 16, 32, 64]
+    requested = levels or DEFAULT_LEVELS
     skipped = [lv for lv in requested if parallel_slots is not None and lv > parallel_slots]
     to_run = [lv for lv in requested if lv not in skipped]
+    if not to_run:  # an empty ramp must not read as "0 users held"
+        raise ValueError(
+            f"every requested level {requested} is above the server's {parallel_slots} slots; "
+            "nothing would be measured"
+        )
 
     results: list[LevelResult] = []
     max_ok = 0

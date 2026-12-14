@@ -83,9 +83,43 @@ def test_a_declared_slot_count_limits_the_ramp_and_is_recorded(tmp_path, factory
     server = data["observed"]["server"]
     assert server["parallel_slots"] == 2 and server["parallel_slots_source"] == "declared"
     assert server["label"] == "MEASURE"
+    assert set(server) == {"label", "cache_check", "parallel_slots", "parallel_slots_source"}
+    assert set(server["cache_check"]) == {
+        "first_cache_n", "second_cache_n", "second_prompt_n", "bypassed"
+    }
     # The cache check runs after load and before the warm-up: two non-streaming posts first.
     posts = [body for _, body in stub.requests if body]
     assert [p["stream"] for p in posts[:3]] == [False, False, True]
+
+
+def test_every_level_above_the_slot_count_refuses_before_the_run(tmp_path, factory):
+    stub = factory()
+    args = argv(tmp_path / "f.json", "--concurrency", "--parallel", "1", "--levels", "2,4")
+    with pytest.raises(SystemExit, match="slots"):
+        bench.main(args, RUNNER)
+    assert list(tmp_path.iterdir()) == []
+    assert not [b for _, b in stub.requests if b and b.get("stream")]  # no measured generation
+
+
+def test_the_servers_own_props_beat_a_declared_parallel(tmp_path, factory):
+    # An attached server that reports 2 slots is not made bigger by --parallel 8.
+    factory(props=True, slots=2)
+    out = tmp_path / "f.json"
+    args = argv(out, "--concurrency", "--parallel", "8", "--levels", "1,2,4,8")
+    assert bench.main(args, RUNNER) == 0
+    data = _read(out)
+    assert data["observed"]["server"]["parallel_slots_source"] == "server-props"
+    assert data["derived"]["concurrency"]["parallel_slots"] == 2
+    assert data["derived"]["concurrency"]["skipped_levels"] == [4, 8]
+
+
+def test_a_spawned_servers_parallel_beats_props(tmp_path, factory):
+    factory(props=True, slots=2)
+    out = tmp_path / "f.json"
+    args = argv(out, "--spawn-server", "--parallel", "8", "--concurrency", "--levels", "1")
+    assert bench.main(args, RUNNER) == 0
+    server = _read(out)["observed"]["server"]
+    assert (server["parallel_slots"], server["parallel_slots_source"]) == (8, "spawned")
 
 
 def test_props_slots_are_used_and_recorded(tmp_path, factory):

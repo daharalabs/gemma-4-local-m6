@@ -379,10 +379,11 @@
 
 <span class="c"># 4. the portable GGUF path (a CPU box or an NVIDIA host; off a Mac drop --require-quiet)</span>
 <span class="k">python</span> -m quantize.ladder --variant E4B --target gguf --rungs four_bit
-<span class="k">llama-server</span> -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096 &amp;
+<span class="c"># 8 slots of 4096 tokens each: -c is the total the server divides between its slots</span>
+<span class="k">llama-server</span> -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 32768 -np 8 &amp;
 <span class="k">python</span> -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf <span class="p">\</span>
     --variant E4B --runtime llamacpp --quant four_bit --quant-detail Q4_K_M <span class="p">\</span>
-    --concurrency --budget-ms 50 --require-quiet --server-pid $!
+    --concurrency --parallel 8 --budget-ms 50 --require-quiet --server-pid $!
 
 <span class="c"># 5. the verdict and the charts</span>
 <span class="k">python</span> -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json

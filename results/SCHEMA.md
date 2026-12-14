@@ -108,8 +108,9 @@ All sizes are decimal GB (bytes / 1e9).
 
 ### `derived.concurrency`
 
-`{budget_ms_per_token, max_users_within_budget, limited_by, parallel_slots, skipped_levels, percentile_method, p95_definition, prompt, levels[…], label}`. Only a llama.cpp server is a valid target: `bench` refuses `--concurrency` for the in-process MLX runtime (it serializes generations, so a ramp would measure queueing).
+Keys: `budget_ms_per_token`, `max_users_within_budget`, `limited_by`, `parallel_slots`, `skipped_levels`, `percentile_method`, `p95_definition`, `prompt`, `levels` and `label`. Only a llama.cpp server is a valid target: `bench` refuses `--concurrency` for the in-process MLX runtime (it serializes generations, so a ramp would measure queueing).
 
+- `levels` holds one entry per level that ran (below), and `label` is `"MEASURE"`.
 - `percentile_method` is `"nearest-rank"` (`sorted(values)[ceil(p * n / 100) - 1]`); `p95_definition` is `"pooled per-token gaps"`: the p95 over the inter-token gaps of every completed request at the level (each request's leading `--warmup` gaps dropped). `prompt` is `"identical for every user"`, so read it together with `observed.server.cache_check`.
 - `max_users_within_budget` is the largest **tested** level that passed before the first failing level: a lower bound on the grid that was run (a doubling grid says "at least 8", not "exactly 11"), not a bisected maximum. `limited_by` says what ended it: `"budget"` (a level failed; with `--full-ramp` later levels may still be on file), `"slots"` (every tested level passed and `skipped_levels` above `parallel_slots` were not run: the number is the server's slot count, not a budget limit) or `"levels"` (every requested level passed).
 - `parallel_slots` is the server's slot count; levels above it are never run, because a server with fewer slots queues the extra requests and would pass as batching it never did.

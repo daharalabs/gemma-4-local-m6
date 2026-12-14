@@ -143,7 +143,8 @@ class LlamaCppRuntime(Runtime):
                     timeout=600,
                 )
                 resp.raise_for_status()
-                timings.append(resp.json().get("timings"))
+                body = resp.json()
+                timings.append(body.get("timings") if isinstance(body, dict) else None)
         except (requests.RequestException, ValueError) as exc:
             return {**out, "error": type(exc).__name__}
         first, second = timings

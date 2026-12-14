@@ -30,7 +30,7 @@ from pathlib import Path
 
 from models import get_variant
 
-from .concurrency import find_max_users
+from .concurrency import DEFAULT_LEVELS, find_max_users
 from .conditions import observe as observe_conditions
 from .conditions import quiet_problems
 from .cost import compute_crossover
@@ -196,9 +196,15 @@ def _measure(
         # What the llama-server was given, and whether it honours cache_prompt: false: both
         # decide how far the ramp and the TTFT can be trusted, so both go in the file.
         server = None
-        slots = None
+        slots, slots_source = _resolve_slots(args, runtime)
+        if getattr(args, "concurrency", False) and slots is not None:
+            if min(getattr(args, "levels", None) or DEFAULT_LEVELS) > slots:
+                raise SystemExit(
+                    f"--concurrency: every requested level is above the server's {slots} slots "
+                    f"(from {slots_source}); nothing would be measured. "
+                    f"Pass --levels up to {slots}."
+                )
         if runtime.name == "llama.cpp":
-            slots, slots_source = _resolve_slots(args, runtime)
             if getattr(args, "concurrency", False) and slots is None:
                 raise SystemExit(
                     "--concurrency: the server's slot count is unknown (no /props total_slots, "

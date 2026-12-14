@@ -166,3 +166,27 @@ def test_the_reader_accepts_every_known_schema_version(version):
     data = _data()
     data["schema_version"] = version
     assert "Latency" in verdict(data)
+
+
+def _with_ramp(limited_by, maximum=8):
+    d = _data()
+    d["runs"].append({"metric": "max_concurrent_users", "value": float(maximum)})
+    ramp = {"budget_ms_per_token": 50.0, "max_users_within_budget": maximum}
+    if limited_by:
+        ramp.update(limited_by=limited_by, parallel_slots=8 if limited_by == "slots" else None)
+    d["derived"]["concurrency"] = ramp
+    return d
+
+
+def test_a_ramp_that_broke_the_budget_says_where_the_api_wins():
+    text = verdict(_with_ramp("budget"))
+    assert "Held 8 concurrent users under the 50.0 ms/token budget" in text
+    assert "batched API serving is where throughput wins" in text
+
+
+@pytest.mark.parametrize("limited_by, why", [("slots", "8 slots"), ("levels", "requested levels")])
+def test_a_ramp_that_never_broke_the_budget_is_a_lower_bound_not_a_ceiling(limited_by, why):
+    text = verdict(_with_ramp(limited_by))
+    assert "at least 8 concurrent users" in text and why in text
+    assert "where throughput wins" not in text  # nothing was measured above the ramp
+    assert "Held 8 concurrent users" not in text

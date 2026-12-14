@@ -35,8 +35,10 @@ def test_schema_documents_every_concurrency_and_server_field():
 
     from harness.concurrency import LevelResult
 
-    for f in dataclasses.fields(LevelResult):
-        assert f"`{f.name}`" in SCHEMA_MD, f"derived.concurrency.levels[].{f.name} is undocumented"
+    start = SCHEMA_MD.index("### `derived.concurrency`")
+    section = SCHEMA_MD[start:SCHEMA_MD.index("## `observed.server`")]
+    for f in dataclasses.fields(LevelResult):  # in its own section: bare words match anywhere
+        assert f"`{f.name}`" in section, f"derived.concurrency.levels[].{f.name} is undocumented"
     for key in ("limited_by", "skipped_levels", "parallel_slots", "percentile_method",
                 "p95_definition", "parallel_slots_source", "cache_check", "bypassed",
                 "second_cache_n", "observed.server"):

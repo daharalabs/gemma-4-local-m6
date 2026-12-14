@@ -53,12 +53,13 @@ def normalised(data: dict) -> dict:
     return out
 
 
-def fake_report(tmp_path: Path, monkeypatch) -> dict:
+def fake_report(tmp_path: Path, monkeypatch, *extra: str) -> dict:
     monkeypatch.setattr("harness.power.shutil", SimpleNamespace(which=lambda name: None))
     out = tmp_path / "fake.json"
     rc = bench.main(
         ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170",
-         "--iters", "3", "--max-tokens", "5", "--quant-detail", "fake-detail", "--out", str(out)],
+         "--iters", "3", "--max-tokens", "5", "--quant-detail", "fake-detail",
+         "--out", str(out), *extra],
         RUNNER,
     )
     assert rc == 0
@@ -138,3 +139,23 @@ def _documented(key: str) -> bool:
 def test_every_key_is_documented_in_the_schema(data):
     for key in (*TOP, *ENV, *RUN, *PROTOCOL, *ROOFLINE, "weight_memory_gb", "cost_crossover"):
         assert _documented(key), f"{key} is not documented in results/SCHEMA.md"
+
+
+CONCURRENCY = {"budget_ms_per_token", "max_users_within_budget", "limited_by", "parallel_slots",
+               "skipped_levels", "percentile_method", "p95_definition", "prompt", "levels", "label"}
+LEVEL = {"concurrency", "completed", "errors", "short", "error_types", "p50_tpot_ms",
+         "p95_tpot_ms", "request_p95_tpot_ms", "ttft_p50_ms", "ttft_p95_ms", "wall_s",
+         "aggregate_tokens_per_sec", "within_budget"}
+
+
+def test_the_concurrency_key_sets_match_the_snapshot_and_the_schema_section(
+    tmp_path, monkeypatch
+):
+    data = fake_report(tmp_path, monkeypatch, "--concurrency", "--levels", "1,2")
+    conc = data["derived"]["concurrency"]
+    assert set(conc) == CONCURRENCY
+    assert all(set(level) == LEVEL for level in conc["levels"])
+    start = SCHEMA_MD.index("### `derived.concurrency`")
+    section = SCHEMA_MD[start:SCHEMA_MD.index("## `observed.server`")]
+    for key in CONCURRENCY | LEVEL:  # documented HERE, not just somewhere in the file
+        assert f"`{key}`" in section, f"derived.concurrency: {key} is not documented"

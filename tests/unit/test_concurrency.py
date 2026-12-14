@@ -139,20 +139,21 @@ def _slower_with_load(base_ms=10.0, hold_s=0.05, gap_of=None):
 
 
 def test_ramp_stops_at_first_failing_level_and_full_ramp_continues():
-    stopped = find_max_users(_slower_with_load(), budget_ms=30, levels=[1, 2, 4, 8])
+    stopped = find_max_users(_slower_with_load(), budget_ms=25, levels=[1, 2, 4, 8])
     assert [lv.concurrency for lv in stopped.levels] == [1, 2, 4]
     assert stopped.max_users_within_budget == 2 and stopped.limited_by == "budget"
 
     full = find_max_users(
-        _slower_with_load(), budget_ms=30, levels=[1, 2, 4, 8], stop_at_first_fail=False
+        _slower_with_load(), budget_ms=25, levels=[1, 2, 4, 8], stop_at_first_fail=False
     )
     assert [lv.concurrency for lv in full.levels] == [1, 2, 4, 8]
     assert full.max_users_within_budget == 2  # the first failure still ends the headline
 
 
 def test_headline_stops_at_the_first_failure_even_if_a_later_level_passes():
-    # Levels 1, 2 and 8 are fast, level 4 is slow: a ramp is not assumed monotonic.
-    request = _slower_with_load(gap_of=lambda n: 100.0 if n == 4 else 10.0)
+    # Levels 1, 2 and 8 are fast, level 4 is slow: a ramp is not assumed monotonic. The slow
+    # band is 3-5 so a thread that starts late (peak 3) still fails the level.
+    request = _slower_with_load(gap_of=lambda n: 100.0 if 3 <= n <= 5 else 10.0)
     res = find_max_users(request, budget_ms=30, levels=[1, 2, 4, 8], stop_at_first_fail=False)
     assert [lv.within_budget for lv in res.levels] == [True, True, False, True]
     assert res.max_users_within_budget == 2 and res.limited_by == "budget"
@@ -170,6 +171,11 @@ def test_levels_above_parallel_slots_are_skipped_and_listed():
     assert [lv.concurrency for lv in res.levels] == [1, 2]
     assert res.skipped_levels == [4] and res.parallel_slots == 2
     assert res.max_users_within_budget == 2 and res.limited_by == "slots"
+
+
+def test_a_ramp_with_no_runnable_level_raises_instead_of_reporting_zero_users():
+    with pytest.raises(ValueError, match="slots"):
+        find_max_users(_fixed([50.0, 10.0, 10.0]), levels=[2, 4], parallel_slots=1)
 
 
 def test_limited_by_levels_when_everything_passed_and_nothing_was_skipped():
@@ -200,7 +206,7 @@ def test_level_reports_aggregate_throughput_ttft_and_wall_time():
     assert level.ttft_p50_ms == 30.0 and level.ttft_p95_ms == 30.0
 
 
-def test_all_workers_are_in_flight_together():
+def test_all_workers_overlap():  # the barrier itself only fixes where wall_s starts
     lock, inflight, peak = threading.Lock(), [0], [0]
 
     def request():
