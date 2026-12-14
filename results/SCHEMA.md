@@ -8,7 +8,7 @@ Curated results live in `results/m6-32gb/<variant>-<runtime>-<detail>.json` (for
 
 ```json
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "written_at": "2026-07-24T12:00:00Z",
   "env":      { "...": "the reproducibility envelope" },
   "runs":     [ { "...": "one entry per (model, quant, runtime, metric) measurement" } ],
@@ -104,7 +104,23 @@ All sizes are decimal GB (bytes / 1e9).
 | `roofline` | `DERIVED` | `{tokens_per_sec_ceiling, ms_per_token_floor, bytes_read_per_token, memory_bandwidth_gb_s, label, basis}`: bandwidth ÷ bytes read per token (FACTS §8). A ceiling, never an observed rate; `basis` says whether the KV term came from `config.json`. |
 | `weight_memory_gb` | `DERIVED` | params × bytes/param (FACTS §6). A nominal figure; real 4-bit files run above it. |
 | `cost_crossover` | `DERIVED` from `MEASURE` | Present only with a power figure (measured, or `--power-watts`, flagged "assumed"): `{inputs, local_usd_per_1m_output_tokens, vs_api[…break-even…], power_source}`. |
-| `concurrency` | `MEASURE` | Present only with `--concurrency`: `{budget_ms_per_token, max_users_within_budget, levels[…], label}`. Measured, but kept here with the ramp that produced it. |
+| `concurrency` | `MEASURE` | Present only with `--concurrency`; see **`derived.concurrency`** below. Measured, but kept here with the ramp that produced it. |
+
+### `derived.concurrency`
+
+Keys: `budget_ms_per_token`, `max_users_within_budget`, `limited_by`, `parallel_slots`, `skipped_levels`, `percentile_method`, `p95_definition`, `prompt`, `levels` and `label`. Only a llama.cpp server is a valid target: `bench` refuses `--concurrency` for the in-process MLX runtime (it serializes generations, so a ramp would measure queueing).
+
+- `levels` holds one entry per level that ran (below), and `label` is `"MEASURE"`.
+- `percentile_method` is `"nearest-rank"` (`sorted(values)[ceil(p * n / 100) - 1]`); `p95_definition` is `"pooled per-token gaps"`: the p95 over the inter-token gaps of every completed request at the level (each request's leading `--warmup` gaps dropped). `prompt` is `"identical for every user"`, so read it together with `observed.server.cache_check`.
+- `max_users_within_budget` is the largest **tested** level that passed before the first failing level: a lower bound on the grid that was run (a doubling grid says "at least 8", not "exactly 11"), not a bisected maximum. `limited_by` says what ended it: `"budget"` (a level failed; with `--full-ramp` later levels may still be on file), `"slots"` (every tested level passed and `skipped_levels` above `parallel_slots` were not run: the number is the server's slot count, not a budget limit) or `"levels"` (every requested level passed).
+- `parallel_slots` is the server's slot count; levels above it are never run, because a server with fewer slots queues the extra requests and would pass as batching it never did.
+- Each `levels[]` entry: `concurrency`, `completed` (requests with a steady-state gap), `errors` and `error_types` (exception class names), `short` (finished but no steady-state gap), `p50_tpot_ms` and `p95_tpot_ms` (pooled gaps), `request_p95_tpot_ms` (p95 over per-request medians, the pre-1.3 definition, kept for reference), `ttft_p50_ms` and `ttft_p95_ms`, `wall_s` (all requests released together to the last completion), `aggregate_tokens_per_sec` (generated tokens of every request over `wall_s`), `within_budget`. A level **passes** only if `completed == concurrency` and the p95 is within the budget: an errored or short request is a failure, never ignored. A value that cannot be computed (every request failed) is `null`, not `NaN`, so one bad level does not stop the file being written.
+
+## `observed.server` — llama.cpp runs only `[MEASURE]`
+
+`{label, cache_check, parallel_slots, parallel_slots_source}`, written for every llama.cpp run (not only with `--concurrency`). `parallel_slots_source` is `"spawned"` (bench started the server with `-np`), `"server-props"` (the server's own `/props` `total_slots`) or `"declared"` (the operator's `--parallel`); `null` when nothing says (a ramp then refuses to run).
+
+`cache_check` answers whether the server honours `cache_prompt: false` (requests set it, but that is not proof): the same one-token, non-streaming request is sent twice after load and before the warm-up, and the second reply's `timings.cache_n` is read (`second_cache_n`, next to `first_cache_n` and `second_prompt_n`): `{first_cache_n, second_cache_n, second_prompt_n, bypassed}`. `bypassed` is `true` only if the server returned `timings` and the second `cache_n` is 0, `false` if it reports a cache hit, and `null` (unknown) if it returned no `timings` or the request failed (then an `error` key names the exception). A `null` or `false` means TTFT and throughput are not clean prefill figures.
 
 ## `labels` — the honesty map
 
@@ -120,3 +136,4 @@ All sizes are decimal GB (bytes / 1e9).
 
 - **1.1 → 1.2:** `value` of the latency and throughput runs is the median (it was the mean), and `iterations` keeps every iteration's value. New top-level `observed` (memory: peak RSS, Metal peak, swap and pressure readings, the spill verdict, headroom and the what-if flag) replaces the undocumented `derived.memory`; new top-level `protocol`. Spill is now an observed swap increase or pressure rise, not "peak RSS above RAM". Memory readings are decimal GB and a missing `hw.memsize` gives `null`, not an assumed 32 GB. `quant_detail` is the format only (`int4`, not `mlx-int4`), and results are named `<variant>-<runtime>-<detail>.json`. New `observed.conditions`. `report.py` refuses to write `NaN`/infinity. `derived` is documented as the code writes it. No curated result files existed under 1.1, so nothing was migrated.
 - **1.0 → 1.1:** `memory_bandwidth_gb_s` is detected from the chip and memory size (M6: 16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]) or taken from `--bandwidth-gb-s`, and may be `null`; the run refuses a roofline without it. `unified_memory_gb` is now GiB-based (a 32 GB Mac reads 32, not 34). No result files existed under 1.0, so nothing was migrated.
+- **1.2 → 1.3:** `derived.concurrency` is redefined and extended: the p95 is over pooled per-token gaps (the per-request-median p95 stays as `request_p95_tpot_ms`), percentiles are true nearest-rank (the old rounding returned the wrong rank for some sample sizes), a level passes only if every request completed, levels carry `errors`/`error_types`/`short`, TTFT percentiles, `wall_s` and `aggregate_tokens_per_sec`, and the result carries `limited_by`, `parallel_slots`, `skipped_levels`, `percentile_method`, `p95_definition` and `prompt`; levels the server has no slots for are skipped; an empty value is `null` instead of `NaN`. New `observed.server` for llama.cpp runs (`cache_check`, `parallel_slots`, `parallel_slots_source`). `--concurrency` is refused for the in-process MLX runtime. The two committed 1.2 files are unchanged and still read.

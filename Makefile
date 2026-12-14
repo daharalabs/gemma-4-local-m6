@@ -48,13 +48,13 @@ bench:  ## Benchmark one built model: TPOT, TTFT, cold start, tokens/sec -> resu
 smoke:  ## 30-second sanity: tests + roofline + cost math (+ tiny bench if SMOKE_MODEL set)
 	bash scripts/smoke.sh
 
-serve-gguf:  ## Start a llama-server for the GGUF path (needs llama.cpp; set GGUF=...)
-	$${LLAMA_CPP_DIR:+$$LLAMA_CPP_DIR/}llama-server -m $(GGUF) --host 127.0.0.1 --port 8080 -c 4096 -ngl -1
+serve-gguf:  ## Start a llama-server for the GGUF path (set GGUF=...; PARALLEL=N adds N slots of 4096 context each)
+	$${LLAMA_CPP_DIR:+$$LLAMA_CPP_DIR/}llama-server -m $(GGUF) --host 127.0.0.1 --port 8080 -c $$((4096 * $(or $(PARALLEL),1))) -ngl -1 $(if $(PARALLEL),-np $(PARALLEL))
 
-concurrency:  ## Ramp concurrency against a running llama-server (SERVER_PID=<its pid> to sample it)
+concurrency:  ## Ramp concurrency against a running llama-server (PARALLEL=<its -np>, SERVER_PID=<its pid> to sample it)
 	python -m harness.bench --model $(GGUF) --variant $(VARIANT) --runtime llamacpp \
 		--quant $(QUANT) $(if $(GGUF_DETAIL),--quant-detail $(GGUF_DETAIL)) --concurrency --budget-ms 50 \
-		$(REQUIRE_QUIET) $(if $(SERVER_PID),--server-pid $(SERVER_PID))
+		$(REQUIRE_QUIET) $(if $(SERVER_PID),--server-pid $(SERVER_PID)) $(if $(PARALLEL),--parallel $(PARALLEL))
 
 cost:  ## Cost crossover from MEASURED inputs (pass TPS=.. WATTS=..)
 	python -m harness.cost --tokens-per-sec $(TPS) --power-watts $(WATTS) \

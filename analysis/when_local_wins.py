@@ -20,7 +20,9 @@ import argparse
 import json
 import sys
 
-KNOWN_SCHEMAS = {"1.2"}  # results/SCHEMA.md; older files lack the observed/protocol blocks
+# results/SCHEMA.md. Committed files are never edited, so every version the code has written
+# stays readable; 1.0 and 1.1 files lack the observed/protocol blocks and are refused.
+KNOWN_SCHEMAS = {"1.2", "1.3"}
 
 
 def _runs_by_metric(data: dict) -> dict[str, dict]:
@@ -109,11 +111,29 @@ def verdict(data: dict) -> str:
     else:
         lines.append("  (no latency run in this file; run: python -m harness.bench ...)")
     if conc is not None:
-        budget = derived.get("concurrency", {}).get("budget_ms_per_token")
-        lines.append(
-            f"  Held {int(conc)} concurrent users under the {budget} ms/token budget; above that,"
-        )
-        lines.append("  batched API serving is where throughput wins.")
+        ramp = derived.get("concurrency", {})
+        budget = ramp.get("budget_ms_per_token")
+        users = int(conc)
+        limited_by = ramp.get("limited_by")
+        if limited_by == "slots":  # nothing was measured above the server's slots
+            lines.append(
+                f"  Held at least {users} concurrent users under the {budget} ms/token budget; "
+                f"the ramp stopped at the"
+            )
+            lines.append(
+                f"  server's {ramp.get('parallel_slots')} slots, so nothing is measured above that."
+            )
+        elif limited_by == "levels":  # every requested level passed
+            lines.append(
+                f"  Held at least {users} concurrent users under the {budget} ms/token budget; "
+                f"the ramp only ran"
+            )
+            lines.append("  up to the requested levels, so nothing is measured above them.")
+        else:  # the budget broke (or a file that predates limited_by)
+            lines.append(
+                f"  Held {users} concurrent users under the {budget} ms/token budget; above that,"
+            )
+            lines.append("  batched API serving is where throughput wins.")
     lines.append("")
 
     lines.extend(_memory_lines(data))

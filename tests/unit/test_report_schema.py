@@ -81,12 +81,13 @@ def test_labels_block_names_the_three_kinds():
     assert set(labels) == {"published", "measure", "derived"}
 
 
-def test_schema_version_is_1_2(tmp_path):
+def test_the_written_schema_version_is_the_code_default(tmp_path):
     report = Report(env=_complete_env())
     report.add_run(_sample_run())
     out = tmp_path / "results.json"
     report.write(str(out))
-    assert json.loads(out.read_text())["schema_version"] == "1.2"
+    default = Report.__dataclass_fields__["schema_version"].default
+    assert json.loads(out.read_text())["schema_version"] == default
 
 
 def test_roofline_requires_bandwidth():

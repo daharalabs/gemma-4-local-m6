@@ -28,6 +28,8 @@ class GenerationResult:
     prompt_tokens: int
     generated_tokens: int
     per_token_ms: list[float] = field(default_factory=list)
+    # The server's own ``timings`` object (llama-server only), when the stream carried one.
+    server_timings: dict | None = None
 
     @property
     def ttft_ms(self) -> float:

@@ -30,7 +30,7 @@ from pathlib import Path
 
 from models import get_variant
 
-from .concurrency import find_max_users
+from .concurrency import DEFAULT_LEVELS, find_max_users
 from .conditions import observe as observe_conditions
 from .conditions import quiet_problems
 from .cost import compute_crossover
@@ -107,6 +107,13 @@ def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
             "measure the wrong process"
         )
 
+    if getattr(args, "concurrency", False) and _runtime_key(args.runtime) == "mlx":
+        raise SystemExit(
+            "--concurrency is not supported for the in-process MLX runtime: it serializes "
+            "generations on one shared model, so a ramp would measure queueing, not batching. "
+            "Use --runtime llamacpp against a llama-server with enough slots."
+        )
+
     # The protocol's conditions (plugged in, Low Power Mode off, other apps closed): recorded
     # for every run; with --require-quiet an unknown or wrong answer refuses to start.
     conditions = observe_conditions(ignore_pids=[server_pid] if server_pid else [])
@@ -128,6 +135,7 @@ def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
             model_path=args.model,
             spawn=args.spawn_server,
             n_ctx=args.context,
+            n_parallel=getattr(args, "parallel", None) if args.spawn_server else None,
         )
     else:
         runtime = load_runtime("mlx")
@@ -185,6 +193,32 @@ def _measure(
         runtime.load(args.model)
         cold_start_s = runtime.cold_start_seconds
 
+        # What the llama-server was given, and whether it honours cache_prompt: false: both
+        # decide how far the ramp and the TTFT can be trusted, so both go in the file.
+        server = None
+        slots, slots_source = _resolve_slots(args, runtime)
+        if getattr(args, "concurrency", False) and slots is not None:
+            if min(getattr(args, "levels", None) or DEFAULT_LEVELS) > slots:
+                raise SystemExit(
+                    f"--concurrency: every requested level is above the server's {slots} slots "
+                    f"(from {slots_source}); nothing would be measured. "
+                    f"Pass --levels up to {slots}."
+                )
+        if runtime.name == "llama.cpp":
+            if getattr(args, "concurrency", False) and slots is None:
+                raise SystemExit(
+                    "--concurrency: the server's slot count is unknown (no /props total_slots, "
+                    "and not spawned here). A server with fewer slots than the level queues the "
+                    "extra requests and would pass as batching it never did: start it with -np N "
+                    "and pass --parallel N, or use --spawn-server --parallel N."
+                )
+            server = {
+                "label": "MEASURE",
+                "cache_check": runtime.cache_check(args.prompt),
+                "parallel_slots": slots,
+                "parallel_slots_source": slots_source,
+            }
+
         # One warm-up generation with the measured shape (not recorded), then `iters` runs.
         runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
 
@@ -204,6 +238,9 @@ def _measure(
                 request=lambda: runtime.generate(args.prompt, max_tokens=args.max_tokens),
                 budget_ms=args.budget_ms,
                 warmup=args.warmup,
+                levels=getattr(args, "levels", None),
+                stop_at_first_fail=not getattr(args, "full_ramp", False),
+                parallel_slots=slots,
             )
 
     power_reading = power.reading()
@@ -247,6 +284,8 @@ def _measure(
         report.derived["concurrency"] = conc.as_dict()
 
     report.observed = {"label": "MEASURE", "memory": mem_reading.as_dict()}
+    if server is not None:
+        report.observed["server"] = server
     if conditions is not None:
         report.observed["conditions"] = conditions
     report.protocol = {
@@ -299,6 +338,48 @@ def _measure(
         )
 
     return report
+
+
+def _resolve_slots(args: argparse.Namespace, runtime) -> tuple[int | None, str | None]:
+    """The slot count the ramp may rely on, and where it came from.
+
+    A server spawned here with --parallel N is told ``-np N``; otherwise the server's own
+    ``/props`` is asked; otherwise the operator's ``--parallel`` is taken as declared. None
+    when nothing says: the caller decides whether that is acceptable.
+    """
+    parallel = getattr(args, "parallel", None)
+    if getattr(args, "spawn_server", False) and parallel:
+        return parallel, "spawned"
+    ask = getattr(runtime, "total_slots", None)
+    slots = ask() if ask else None
+    if slots:
+        return slots, "server-props"
+    if parallel:
+        return parallel, "declared"
+    return None, None
+
+
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an integer") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
+def _levels(text: str) -> list[int]:
+    """``1,2,4,8``: strictly increasing positive integers (the ramp stops at the first failure)."""
+    try:
+        levels = [int(part) for part in text.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a comma-separated list of integers"
+        ) from None
+    if levels != sorted(set(levels)) or levels[0] < 1:
+        raise argparse.ArgumentTypeError("levels must be strictly increasing and at least 1")
+    return levels
 
 
 def _under_results(out: str) -> bool:
@@ -398,6 +479,21 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=50.0,
         help="p95 ms/token budget for the concurrency ramp.",
+    )
+    p.add_argument(
+        "--levels", type=_levels, default=None,
+        help="Concurrency levels to ramp through, e.g. 1,2,4,8 (default 1,2,4,8,16,32,64).",
+    )
+    p.add_argument(
+        "--parallel", type=_positive_int, default=None,
+        help="llama-server slots (-np). With --spawn-server it is passed to the server (and -c is "
+        "scaled so --context stays per slot); with an attached server it declares the slot count "
+        "when /props does not report one. A ramp needs a known slot count.",
+    )
+    p.add_argument(
+        "--full-ramp", action="store_true",
+        help="Keep ramping after the first level that breaks the budget, so the whole curve is "
+        "on file (the headline max still stops at the first failure).",
     )
     # cost
     p.add_argument(

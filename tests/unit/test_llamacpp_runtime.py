@@ -80,7 +80,7 @@ class _Proc:
         self._polls = [-9]
 
 
-def _spawn(monkeypatch, proc, healthy_after=1):
+def _spawn(monkeypatch, proc, healthy_after=1, **kw):
     seen = {}
     clock = {"t": 0.0}
     calls = {"n": 0}
@@ -101,7 +101,9 @@ def _spawn(monkeypatch, proc, healthy_after=1):
             sleep=lambda s: clock.__setitem__("t", clock["t"] + 100.0),  # fast-forward the poll
         ),
     )
-    rt = LlamaCppRuntime(spawn=True, model_path="m.gguf", port=9123, n_ctx=512, n_gpu_layers=7)
+    rt = LlamaCppRuntime(
+        spawn=True, model_path="m.gguf", port=9123, n_ctx=512, n_gpu_layers=7, **kw
+    )
     monkeypatch.setattr(rt, "_health_ok", health_ok)
     return rt, seen
 
@@ -118,6 +120,15 @@ def test_spawn_builds_the_command_and_measures_cold_start(monkeypatch):
         "-m", "m.gguf", "--host", "127.0.0.1", "--port", "9123", "-c", "512", "-ngl", "7",
     ]
     assert rt.cold_start_seconds is not None  # spawned: the health poll IS the cold start
+
+
+def test_parallel_slots_add_np_and_scale_the_context_so_n_ctx_stays_per_slot(monkeypatch):
+    rt, seen = _spawn(monkeypatch, _Proc(), n_parallel=8)
+    rt.load("m.gguf")
+    assert seen["cmd"][1:] == [
+        "-m", "m.gguf", "--host", "127.0.0.1", "--port", "9123", "-c", "4096", "-ngl", "7",
+        "-np", "8",
+    ]  # 8 slots x 512 tokens each; -c is the total the server divides between slots
 
 
 def test_spawned_process_that_dies_before_healthy_raises(monkeypatch):
@@ -170,3 +181,16 @@ def test_memory_pids_is_empty_for_an_attached_server():
 
 def test_close_without_a_spawned_process_is_a_no_op():
     LlamaCppRuntime().close()
+
+
+def test_cache_check_treats_a_json_body_that_is_not_an_object_as_unknown(monkeypatch):
+    class _Reply:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return ["not", "an", "object"]
+
+    monkeypatch.setattr(lc.requests, "post", lambda *a, **k: _Reply())
+    check = LlamaCppRuntime(server_url="http://x").cache_check("p")
+    assert check["bypassed"] is None and check["second_cache_n"] is None
