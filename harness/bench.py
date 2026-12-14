@@ -31,6 +31,8 @@ from pathlib import Path
 from models import get_variant
 
 from .concurrency import find_max_users
+from .conditions import observe as observe_conditions
+from .conditions import quiet_problems
 from .cost import compute_crossover
 from .hardware import BandwidthUnknownError, resolve_bandwidth, sysctl
 from .memory import MemorySampler, memory_limit, metal_read, metal_reset
@@ -105,6 +107,17 @@ def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
             "measure the wrong process"
         )
 
+    # The protocol's conditions (plugged in, Low Power Mode off, other apps closed): recorded
+    # for every run; with --require-quiet an unknown or wrong answer refuses to start.
+    conditions = observe_conditions(ignore_pids=[server_pid] if server_pid else [])
+    if getattr(args, "require_quiet", False):
+        problems = quiet_problems(conditions)
+        if problems:
+            raise SystemExit(
+                "--require-quiet: the machine is not in the protocol's quiet state:\n  - "
+                + "\n  - ".join(problems)
+            )
+
     # Build the runtime.
     if args.runtime.lower() == "fake":
         runtime = load_runtime("fake")
@@ -120,12 +133,15 @@ def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
         runtime = load_runtime("mlx")
 
     try:
-        return _measure(args, spec, params_b, runtime, runner)
+        return _measure(args, spec, params_b, runtime, runner, conditions)
     finally:
         runtime.close()  # also on a failed envelope check, so a spawned server never leaks
 
 
-def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime, runner=sysctl):
+def _measure(
+    args: argparse.Namespace, spec: dict, params_b: float, runtime, runner=sysctl,
+    conditions: dict | None = None,
+):
     # Validate the envelope BEFORE the long run: an unknown runtime version or a missing
     # bandwidth must fail now, not after minutes of measuring.
     env: Env = capture_env(
@@ -231,6 +247,8 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime, run
         report.derived["concurrency"] = conc.as_dict()
 
     report.observed = {"label": "MEASURE", "memory": mem_reading.as_dict()}
+    if conditions is not None:
+        report.observed["conditions"] = conditions
     report.protocol = {
         "prompt_sha256": hashlib.sha256(args.prompt.encode()).hexdigest(),
         "max_tokens": args.max_tokens,
@@ -291,7 +309,36 @@ def _under_results(out: str) -> bool:
     return target == results or target.startswith(results + os.sep)
 
 
-def main(argv: list[str] | None = None, runner=sysctl) -> int:
+def _runtime_key(name: str) -> str:
+    """The canonical runtime name used in file names (mlx, llamacpp or fake)."""
+    low = name.lower()
+    if low == "fake":
+        return "fake"
+    return "llamacpp" if low.startswith("llama") or low == "gguf" else "mlx"
+
+
+_DEFAULT_DETAIL = {
+    "mlx": {"full": "bf16", "eight_bit": "int8", "four_bit": "int4"},
+    "llamacpp": {"full": "F16", "eight_bit": "Q8_0", "four_bit": "Q4_K_M"},
+    "fake": {"full": "full", "eight_bit": "eight_bit", "four_bit": "four_bit"},
+}
+
+
+def default_detail(runtime: str, quant: str) -> str:
+    """The format name for a rung (the ladder's), so --quant alone cannot mislabel a file."""
+    return _DEFAULT_DETAIL[_runtime_key(runtime)][quant]
+
+
+def default_out(args: argparse.Namespace) -> str:
+    """<repo>/results/m6-32gb/<variant>-<runtime>-<detail>.json (design §9).
+
+    Anchored at the repo, like the fake-run guard, so both agree wherever bench is run from.
+    """
+    name = f"{args.variant}-{_runtime_key(args.runtime)}-{args.quant_detail}.json"
+    return str(Path(__file__).resolve().parent.parent / "results" / "m6-32gb" / name)
+
+
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -311,8 +358,9 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
     )
     p.add_argument("--quant", default="four_bit", choices=list(BYTES_PER_PARAM),
                    help="Rung: full / eight_bit / four_bit.")
-    p.add_argument("--quant-detail", default="mlx-int4",
-                   help="Concrete format for the record, e.g. mlx-int4, Q4_K_M, Q8_0.")
+    p.add_argument("--quant-detail", default=None,
+                   help="Concrete format for the record and the file name (default: the rung's "
+                   "format, e.g. four_bit on mlx is int4, on llamacpp Q4_K_M).")
     p.add_argument(
         "--prompt",
         default="Explain, in one paragraph, why batch-1 decode is memory-bandwidth bound.",
@@ -383,12 +431,41 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
         "(otherwise an attached server's RSS is reported as 'client-only').",
     )
     # output
-    p.add_argument("--out", default="results/results.json", help="Where to write results.json.")
-    args = p.parse_args(argv)
+    p.add_argument(
+        "--force", action="store_true",
+        help="Overwrite --out if it already exists (a committed result is never replaced "
+        "silently).",
+    )
+    p.add_argument(
+        "--require-quiet", action="store_true",
+        help="Refuse to start unless the machine is plugged in, Low Power Mode is off, memory "
+        "pressure is normal and no other llama-server runs (unknown counts as not quiet).",
+    )
+    p.add_argument(
+        "--out", default=None,
+        help="Where to write results.json (default: results/m6-32gb/<variant>-<runtime>-"
+        "<detail>.json).",
+    )
+    return p
+
+
+def main(argv: list[str] | None = None, runner=sysctl) -> int:
+    args = build_parser().parse_args(argv)
+    if args.quant_detail is None:
+        args.quant_detail = default_detail(args.runtime, args.quant)
+    if args.out is None:
+        args.out = default_out(args)
     if args.runtime.lower() == "fake" and _under_results(args.out):
         raise SystemExit(
             "--runtime fake produces synthetic timings; write them outside results/ "
             "(pass --out <tmp path>), never into the evidence directory."
+        )
+
+    if os.path.isdir(args.out):
+        raise SystemExit(f"--out {args.out} is a directory; give a file path")
+    if os.path.exists(args.out) and not args.force:
+        raise SystemExit(
+            f"refusing to overwrite {args.out} (pass --force to replace it, or --out elsewhere)"
         )
 
     report = run_bench(args, runner)

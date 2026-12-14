@@ -27,10 +27,10 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S5 Quantization ladder | #18 | AWQ and GPTQ exports with faked dependencies | done, PR #75 |
 | S5 Quantization ladder | #19 | Build real E4B rungs | done, PR #77 |
 | S5 Quantization ladder | #78 | Labelled mlx-community E4B 4-bit cross-check (added in S5) | done, PR #79 |
-| S6 Bench + report + memory | #20 | Memory sampler and spill definition | todo |
-| S6 Bench + report + memory | #21 | Bench orchestration integration test | todo |
-| S6 Bench + report + memory | #22 | Fake-runtime e2e in CI | todo |
-| S6 Bench + report + memory | #23 | First real E4B INT4 result | todo |
+| S6 Bench + report + memory | #20 | Memory sampler and spill definition | done, PR #82 |
+| S6 Bench + report + memory | #21 | Bench orchestration integration test | done, PR #83 |
+| S6 Bench + report + memory | #22 | Fake-runtime e2e in CI | done, PR #84 |
+| S6 Bench + report + memory | #23 | First real E4B INT4 result | done, PR #85 |
 | S7 Concurrency, power, cost | #24 | Concurrency ramp | todo |
 | S7 Concurrency, power, cost | #25 | Power sampler and sudo decision | todo |
 | S7 Concurrency, power, cost | #26 | Cost crossover with real inputs | todo |
