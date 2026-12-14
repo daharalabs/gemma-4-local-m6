@@ -167,7 +167,7 @@ pip install -e '.[analysis,dev]' && pip install -e '.[mlx]'
 # 1. pull a variant (a token is optional; see step 2)
 python -m models.download --variant E4B
 
-# 2. build every rung: full (fp16) -> eight_bit (INT8) -> four_bit (INT4)
+# 2. build every rung: full (bf16) -> eight_bit (INT8) -> four_bit (INT4)
 python -m quantize.ladder --variant E4B --target mlx --rungs all
 
 # 3. measure one rung; writes results/E4B-mlx-int4.json with the full envelope

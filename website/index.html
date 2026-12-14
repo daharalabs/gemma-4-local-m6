@@ -369,7 +369,7 @@
 <span class="c"># 1. pull a variant (needs HF_TOKEN in your environment / .env)</span>
 <span class="k">python</span> -m models.download --variant E4B
 
-<span class="c"># 2. build every rung: full (fp16) -> eight_bit (INT8) -> four_bit (INT4)</span>
+<span class="c"># 2. build every rung: full (bf16) -> eight_bit (INT8) -> four_bit (INT4)</span>
 <span class="k">python</span> -m quantize.ladder --variant E4B --target mlx --rungs all
 
 <span class="c"># 3. measure one rung; writes results/E4B-mlx-int4.json with the full envelope</span>
