@@ -30,7 +30,7 @@ class _Tok:
 
 @pytest.fixture
 def fake_mlx(monkeypatch):
-    calls = SimpleNamespace(load=[], sampler=[], stream=[])
+    calls = SimpleNamespace(load=[], sampler=[], stream=[], stream_tokenizers=[])
     state = SimpleNamespace(tok=_Tok("tmpl"), pieces=["a", "b", "c"])
 
     mlx_lm = types.ModuleType("mlx_lm")
@@ -46,6 +46,7 @@ def fake_mlx(monkeypatch):
 
     def stream_generate(model, tokenizer, text, max_tokens, sampler):
         calls.stream.append((model, text, max_tokens, sampler))
+        calls.stream_tokenizers.append(tokenizer)
         for p in state.pieces:
             yield SimpleNamespace(text=p)
 
@@ -76,6 +77,27 @@ def test_generate_returns_timings_text_and_token_counts(fake_mlx):
     assert fake_mlx.calls.sampler == [0.4]
     model, text, max_tokens, sampler = fake_mlx.calls.stream[0]
     assert (model, text, max_tokens, sampler) == ("MODEL", "<T>hi", 7, "SAMPLER")
+
+
+def test_per_token_ms_are_inter_token_gaps_from_the_clock(fake_mlx, monkeypatch):
+    from harness.runtimes import mlx_runtime
+
+    ticks = iter([0.0, 1.0, 3.0, 6.0])  # generate() start, then one reading per token
+    rt = MLXRuntime()
+    rt.load("p")  # load() times itself with the real clock; patch only after it
+    monkeypatch.setattr(mlx_runtime, "time", SimpleNamespace(perf_counter=lambda: next(ticks)))
+    res = rt.generate("hi")
+    assert res.per_token_ms == [1000.0, 2000.0, 3000.0]
+    assert res.ttft_ms == 1000.0
+
+
+def test_defaults_and_tokenizer_reach_stream_generate(fake_mlx):
+    rt = MLXRuntime()
+    rt.load("p")
+    rt.generate("hi")
+    assert fake_mlx.calls.sampler == [0.0]
+    assert fake_mlx.calls.stream[0][2] == 128
+    assert fake_mlx.calls.stream_tokenizers == [fake_mlx.state.tok]
 
 
 def test_chat_template_is_applied_when_present(fake_mlx):

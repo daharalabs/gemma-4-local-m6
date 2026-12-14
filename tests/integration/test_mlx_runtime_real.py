@@ -15,7 +15,7 @@ WEIGHTS = Path(__file__).resolve().parents[2] / "models" / "weights" / "E4B"
 
 def test_real_load_and_generate_on_e4b():
     pytest.importorskip("mlx_lm")
-    if not WEIGHTS.is_dir():
+    if not (WEIGHTS / "config.json").is_file():
         pytest.skip(f"no local weights at {WEIGHTS}")
     rt = MLXRuntime()
     try:

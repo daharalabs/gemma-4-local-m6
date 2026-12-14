@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from harness.runtimes import load_runtime
 from harness.runtimes.mlx_runtime import MLXRuntime
+
+ROOT = Path(__file__).resolve().parents[2]
 
 _PROBE = """
 import importlib.abc, sys
@@ -29,7 +32,9 @@ except ImportError:
 
 
 def test_import_and_construction_never_touch_mlx():
-    out = subprocess.run([sys.executable, "-c", _PROBE], capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, "-c", _PROBE], capture_output=True, text=True, cwd=ROOT, timeout=60
+    )
     assert out.returncode == 0, out.stderr
     assert "lazy-ok" in out.stdout
 
