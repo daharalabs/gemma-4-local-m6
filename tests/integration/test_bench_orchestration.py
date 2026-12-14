@@ -7,6 +7,7 @@ file that comes out is parsed back and checked, so the orchestration is tested a
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,28 +22,26 @@ RUNNER = {"machdep.cpu.brand_string": "Apple M6", "hw.memsize": str(32 * GIB)}.g
 
 @pytest.fixture(autouse=True)
 def _no_powermetrics(monkeypatch):
-    monkeypatch.setattr("harness.power.shutil.which", lambda name: None)
+    # harness.power does `import shutil`; give it a stand-in module so the global is untouched.
+    monkeypatch.setattr("harness.power.shutil", SimpleNamespace(which=lambda name: None))
 
 
 @pytest.fixture
-def runtimes(monkeypatch):
+def runtime_kwargs() -> dict:
+    return {}
+
+
+@pytest.fixture
+def runtimes(monkeypatch, runtime_kwargs):
     built: list[FakeRuntime] = []
 
     def make(name, **kw):
-        rt = FakeRuntime(**RUNTIME_KW.get("kw", {}))
+        rt = FakeRuntime(**runtime_kwargs)
         built.append(rt)
         return rt
 
     monkeypatch.setattr(bench, "load_runtime", make)
     return built
-
-
-RUNTIME_KW: dict = {}
-
-
-@pytest.fixture(autouse=True)
-def _reset_runtime_kw():
-    RUNTIME_KW.clear()
 
 
 def argv(out, *extra, iters=3):
@@ -77,22 +76,42 @@ def test_one_warm_up_then_exactly_iters_measured_generations(tmp_path, runtimes)
     assert tpot["n_iters"] == 4 and len(tpot["iterations"]) == 4
 
 
-def test_the_runtime_is_loaded_exactly_once_and_closed(tmp_path, runtimes):
+def test_one_runtime_is_built_loaded_once_and_closed(tmp_path, runtimes, monkeypatch):
+    loads = []
+    real = FakeRuntime._load
+    monkeypatch.setattr(FakeRuntime, "_load", lambda self, p, **k: (loads.append(p), real(self, p)))
     bench.main(argv(tmp_path / "f.json"), RUNNER)
-    rt = runtimes[0]
-    assert rt.loaded_path == "m" and rt.closed
+    assert len(runtimes) == 1 and loads == ["m"] and runtimes[0].closed
 
 
-def test_a_zero_token_run_returns_1_and_writes_nothing(tmp_path, runtimes, capsys):
-    RUNTIME_KW["kw"] = {"per_token_ms": ()}
-    out = tmp_path / "f.json"
+def test_the_warm_up_call_has_the_measured_prompt_and_max_tokens(tmp_path, runtimes, monkeypatch):
+    calls = []
+    real = FakeRuntime.generate
+
+    def spy(self, prompt, max_tokens=128, temperature=0.0):
+        calls.append((prompt, max_tokens, temperature))
+        return real(self, prompt, max_tokens, temperature)
+
+    monkeypatch.setattr(FakeRuntime, "generate", spy)
+    bench.main(argv(tmp_path / "f.json", iters=2), RUNNER)
+    assert len(calls) == 3 and len(set(calls)) == 1  # warm-up and iterations are identical
+    assert calls[0][1] == 5 and calls[0][2] == 0.0
+
+
+def test_a_zero_token_run_returns_1_writes_nothing_and_shows_no_table(
+    tmp_path, runtimes, runtime_kwargs, capsys
+):
+    runtime_kwargs["per_token_ms"] = ()
+    out = tmp_path / "a" / "b" / "f.json"
     assert bench.main(argv(out), RUNNER) == 1
-    assert list(tmp_path.iterdir()) == []  # no file and no temp file
-    assert "NaN or infinite" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []  # no file, no temp file, not even the empty directories
+    cap = capsys.readouterr()
+    assert "NaN or infinite" in cap.err
+    assert "[MEASURE]" not in cap.out  # a refused run is not shown as a measurement
 
 
 def test_zero_iterations_return_1_and_write_nothing(tmp_path, runtimes):
-    out = tmp_path / "f.json"
+    out = tmp_path / "nested" / "f.json"
     assert bench.main(argv(out, iters=0), RUNNER) == 1
     assert list(tmp_path.iterdir()) == []
 
@@ -105,7 +124,7 @@ def test_a_nan_anywhere_in_the_report_writes_nothing(tmp_path, runtimes, monkeyp
             return {"levels": [{"p95_tpot_ms": float("nan")}]}
 
     monkeypatch.setattr(bench, "find_max_users", lambda **kw: _Conc())
-    out = tmp_path / "f.json"
+    out = tmp_path / "x" / "f.json"
     assert bench.main(argv(out, "--concurrency"), RUNNER) == 1
     assert list(tmp_path.iterdir()) == []
 
@@ -116,10 +135,9 @@ def test_the_terminal_table_is_printed(tmp_path, runtimes, capsys):
     assert "Gemma 4 local" in out and "observed memory:" in out and "wrote" in out
 
 
-def test_a_second_run_replaces_the_file_atomically(tmp_path, runtimes):
+def test_a_second_run_leaves_exactly_one_complete_file(tmp_path, runtimes):
     out = tmp_path / "f.json"
     bench.main(argv(out), RUNNER)
-    first = json.loads(out.read_text())["written_at"]
-    bench.main(argv(out), RUNNER)
-    assert json.loads(out.read_text())["written_at"] >= first
+    bench.main(argv(out, iters=4), RUNNER)
     assert [p.name for p in tmp_path.iterdir()] == ["f.json"]
+    assert json.loads(out.read_text())["protocol"]["iters"] == 4  # the second run replaced it

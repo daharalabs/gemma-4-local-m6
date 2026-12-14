@@ -15,7 +15,9 @@ To regenerate the golden after an intentional change::
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -50,7 +52,7 @@ def normalised(data: dict) -> dict:
 
 
 def fake_report(tmp_path: Path, monkeypatch) -> dict:
-    monkeypatch.setattr("harness.power.shutil.which", lambda name: None)
+    monkeypatch.setattr("harness.power.shutil", SimpleNamespace(which=lambda name: None))
     out = tmp_path / "fake.json"
     rc = bench.main(
         ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170",
@@ -61,7 +63,7 @@ def fake_report(tmp_path: Path, monkeypatch) -> dict:
     return json.loads(out.read_text())
 
 
-def write_golden() -> None:  # pragma: no cover - a maintenance helper
+def write_golden() -> None:
     import tempfile
 
     from _pytest.monkeypatch import MonkeyPatch
@@ -86,6 +88,7 @@ def test_golden_and_code_and_schema_md_agree_on_the_version():
 def test_the_golden_is_not_a_real_result():
     data = json.loads(GOLDEN.read_text())
     assert data["env"]["runtime"] == "fake" and data["env"]["runtime_version"] == "fake-1.0"
+    assert "results" not in GOLDEN.relative_to(ROOT).parts[:1]  # never among the evidence files
 
 
 # The key sets at every level of the schema. Adding or removing a field fails here, so the
@@ -120,6 +123,13 @@ def test_the_key_sets_match_the_snapshot(data):
     assert set(data["observed"]["memory"]) == set(MemoryReading.__dataclass_fields__)
 
 
+def _documented(key: str) -> bool:
+    """As a backticked name, or inside a documented `{a, b, c}` key list."""
+    if f"`{key}`" in SCHEMA_MD:
+        return True
+    return any(re.search(rf"\b{re.escape(key)}\b", m) for m in re.findall(r"\{[^}]*\}", SCHEMA_MD))
+
+
 def test_every_key_is_documented_in_the_schema(data):
-    for key in (*ENV, *RUN, *PROTOCOL, *ROOFLINE):
-        assert key in SCHEMA_MD, key
+    for key in (*TOP, *ENV, *RUN, *PROTOCOL, *ROOFLINE, "weight_memory_gb", "cost_crossover"):
+        assert _documented(key), f"{key} is not documented in results/SCHEMA.md"
