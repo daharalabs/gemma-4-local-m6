@@ -1,0 +1,77 @@
+[MEASURE] S5 #14: E4B conversion spike, 2026-12-14. Machine: Apple M6, 32 GB (reference machine).
+Source: models/weights/E4B (google/gemma-4-E4B-it, BF16, one model.safetensors of 15992595884 B,
+2130 tensors: 659 vision-tower, 752 audio-tower, 719 language-model). Outputs were written under
+models/build/ (git-ignored) and deleted after the spike; the real rungs are built in #19.
+Only commands, tool versions, result lines and sizes are kept here (raw logs are not committed).
+Sizes are bytes as reported by ls/stat. Pass/fail checks record no speed figure.
+
+Tool versions: mlx 0.32.5, mlx-lm 0.32.2 (project venv); Homebrew llama.cpp 1.1.1, build 12977,
+commit 1579b0254 (llama-quantize, llama-server); converter venv tools/venv-gguf: Python 3.12,
+transformers 5.27.1, torch 2.11.0, gguf 0.19.0 (the commit's own gguf-py, installed from the checkout).
+
+Tensor counts (source and the INT4 output), reproduce with:
+  python - <<'PY'
+  from pathlib import Path
+  from safetensors import safe_open
+  def keys(d):
+      out = []
+      for f in sorted(Path(d).glob("*.safetensors")):
+          with safe_open(f, "np") as s:
+              out += list(s.keys())
+      return out
+  for d in ("models/weights/E4B", "models/build/spike-E4B-mlx-int4"):
+      k = keys(d)
+      print(d, len(k), {p: sum(p in n for n in k) for p in ("vision", "audio", "language_model")})
+  PY
+  (the "vision" and "audio" prefixes also match embed_vision/embed_audio; multi_modal matched none)
+
+1. MLX conversion, in-process through mlx_lm.convert (all exit 0)
+   python -m mlx_lm convert --hf-path models/weights/E4B --mlx-path models/build/spike-E4B-mlx-int4 -q --q-bits 4 --q-group-size 64
+     log: "Using dtype: bfloat16", "Quantized model with 4.501 bits per weight."
+     model.safetensors 4198925877 B; config.json quantization = {group_size 64, bits 4, mode affine}
+     tensors: 0 vision, 0 audio, 1355 language_model (weights plus scales/biases)
+   python -m mlx_lm convert --hf-path models/weights/E4B --mlx-path models/build/spike-E4B-mlx-int8 -q --q-bits 8 --q-group-size 64
+     log: "Quantized model with 8.501 bits per weight."; two shards, 4906172928 B + 3023979920 B (7930152848 B)
+   python -m mlx_lm convert --hf-path models/weights/E4B --mlx-path models/build/spike-E4B-mlx-bf16 --dtype bfloat16
+     four shards, 5356212683 + 3877705438 + 5637144740 + 55051028 B (14926113889 B total)
+   => the converted models are text-only: mlx_lm's gemma4 sanitize drops the vision and audio towers
+      (checked on the INT4 output only).
+   => with no --dtype, mlx_lm keeps the source dtype (bfloat16), so INT4/INT8 carry BF16 scales.
+   Load and generate, INT4 output only (pass/fail):
+     python -c 'from harness.runtimes.mlx_runtime import MLXRuntime as R; r=R(); r.load("models/build/spike-E4B-mlx-int4"); x=r.generate("Reply with the single word: hello.", max_tokens=16); print(x.generated_tokens, x.prompt_tokens, repr(x.text))'
+     -> 3 24 'hello.'   (temperature 0.0, the runtime default; tokenizer chat_template present)
+
+2. GGUF conversion with the llama.cpp convert script (Homebrew ships binaries only, no script)
+   Fetch of the script and its support files at the commit matching the Homebrew build (full SHA
+   1579b02545274244eb159d204218d8dfab37baf0), a sparse shallow fetch; no source build, no compile:
+     mkdir -p tools/llama.cpp && cd tools/llama.cpp && git init -q
+     git remote add origin https://github.com/ggml-org/llama.cpp.git
+     git sparse-checkout set --no-cone --stdin <<'PATHS'
+     /convert_hf_to_gguf.py
+     /conversion/
+     /gguf-py/
+     /requirements.txt
+     /requirements/
+     PATHS
+     git fetch -q --depth 1 --filter=blob:none origin 1579b02545274244eb159d204218d8dfab37baf0
+     git checkout -q FETCH_HEAD && git rev-parse HEAD
+   Converter venv:
+     uv venv --python 3.12 tools/venv-gguf
+     uv pip install --python tools/venv-gguf/bin/python -r tools/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt
+     uv pip install --python tools/venv-gguf/bin/python tools/llama.cpp/gguf-py
+   First attempt with the pinned transformers 4.57.6 FAILED while reading the tokenizer:
+     AttributeError: 'list' object has no attribute 'keys' (extra_special_tokens in tokenizer_config.json
+     is a list; the file was written by transformers 5.x). Fix: uv pip install --python tools/venv-gguf/bin/python transformers==5.27.1
+   tools/venv-gguf/bin/python tools/llama.cpp/convert_hf_to_gguf.py models/weights/E4B --outfile models/build/spike-E4B-F16.gguf --outtype f16
+     exit 0; "n_tensors = 720"; spike-E4B-F16.gguf 15053091616 B. No mmproj file is produced without --mmproj (text-only).
+     (720 GGUF tensors against 719 language-model tensors in the source: one more tensor in the GGUF, not investigated.)
+   llama-quantize models/build/spike-E4B-F16.gguf models/build/spike-E4B-Q4_K_M.gguf Q4_K_M
+     exit 0; "quant size = 5069.49 MiB (5.6565 BPW)"; spike-E4B-Q4_K_M.gguf 5331569440 B
+   llama-server -m models/build/spike-E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8099 -c 1024 -ngl -1 &
+   curl -s http://127.0.0.1:8099/health   -> {"status":"ok"}
+   curl -s http://127.0.0.1:8099/v1/chat/completions -H 'Content-Type: application/json' \
+     -d '{"model":"gemma-4-local","messages":[{"role":"user","content":"Reply with the single word: hello."}],"max_tokens":16,"temperature":0}'
+     -> content 'hello', completion_tokens 2, prompt_tokens 24 (pass).
+
+3. Not tried in the time box: mlx-vlm (not installed; not needed for a text-only ladder), --mmproj conversion,
+   Q8_0 and the mlx-community cross-check (Tasks 4-7 of the S5 plan).
