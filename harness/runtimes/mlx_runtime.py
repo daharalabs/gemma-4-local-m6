@@ -31,7 +31,7 @@ class MLXRuntime(Runtime):
             from importlib.metadata import version
 
             return version("mlx-lm")
-        except Exception:  # pragma: no cover - only when mlx-lm is absent
+        except Exception:  # mlx-lm not installed (or its metadata unreadable)
             return "unknown"
 
     def _load(self, model_path: str, **kwargs) -> None:
