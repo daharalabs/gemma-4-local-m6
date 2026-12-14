@@ -51,7 +51,7 @@ results file) or [DERIVED] (marked as a ceiling). Never invent tokens/sec, ms/to
 
 ## Practicalities
 - Python 3.12 via `uv` (`uv venv --python 3.12 .venv`, then `uv pip install -e '.[analysis,dev]'`);
-  package minimum is 3.11. CI installs `.[dev]` only, never the `mlx` extra, so importing must work without MLX.
+  package minimum is 3.11. CI installs `.[analysis,dev]` (matplotlib for the e2e), never the `mlx` extra, so importing must work without MLX.
 - Plain `pytest` skips `hardware` tests; run CI's exact command with `pytest --cov` (the floor is
   `fail_under` in `pyproject.toml`). Ratchet: a PR that adds tests sets `fail_under = floor(total %)` and
   raises `BASELINE_COVERAGE_FLOOR` in `tests/regression/test_repo_hygiene.py` to match; never lower either.

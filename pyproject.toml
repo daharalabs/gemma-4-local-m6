@@ -75,5 +75,5 @@ source = ["harness", "models", "quantize", "analysis"]
 
 [tool.coverage.report]
 # The measured baseline (measured at baseline, see the ratchet rule in CLAUDE.md) floored to an int; ratchet up as tests are added.
-fail_under = 82
+fail_under = 93
 exclude_also = ["pragma: no cover"]

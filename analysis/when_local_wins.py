@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+
+KNOWN_SCHEMAS = {"1.2"}  # results/SCHEMA.md; older files lack the observed/protocol blocks
 
 
 def _runs_by_metric(data: dict) -> dict[str, dict]:
@@ -27,11 +30,59 @@ def _runs_by_metric(data: dict) -> dict[str, dict]:
     return out
 
 
+def _fmt(value, spec: str = ".1f", unit: str = "") -> str:
+    return "n/a" if value is None else f"{value:{spec}}{unit}"
+
+
+def _memory_lines(data: dict) -> list[str]:
+    mem = data.get("observed", {}).get("memory")
+    lines = ["Memory"]
+    if not mem:
+        lines.append("  (no memory reading in this file)")
+        return [*lines, ""]
+    rss = mem.get("peak_rss_gb")
+    metal = mem.get("metal_peak_gb")
+    spilled = {True: "yes", False: "no"}.get(mem.get("spilled"), "unknown")
+    parts = [f"peak RSS {'-' if rss is None else f'{rss} GB'} ({mem.get('rss_scope')})"]
+    if metal is not None:
+        parts.append(f"Metal peak {metal} GB")
+    parts.append(f"swap increase {_fmt(mem.get('swap_increase_gb'), '', ' GB')}")
+    lines.append(f"  Observed: {', '.join(parts)}; spilled: {spilled}.")
+    lines.append(
+        "  Spill means swap grew past a recorded tolerance "
+        f"({_fmt(mem.get('swap_tolerance_gb'), '', ' GB')}, provisional) or memory pressure "
+        "rose from normal; it is not 'RSS above RAM'."
+    )
+    start, peak = mem.get("pressure_start"), mem.get("pressure_peak")
+    if start is None:
+        lines.append("  Memory pressure was not readable, so only the swap signal applies.")
+    else:
+        note = "" if start == 1 else " (it started above normal, so a pressure rise cannot show)"
+        lines.append(f"  Pressure level {start} at the start, {peak} at the peak{note}.")
+    if mem.get("rss_scope") == "client-only":
+        lines.append(
+            "  The RSS is the benchmark client's, not the model's footprint: the model lives "
+            "in a server process that was not sampled."
+        )
+    if mem.get("sampler_error"):
+        lines.append(f"  Sampling stopped early ({mem['sampler_error']}); readings are partial.")
+    return [*lines, ""]
+
+
 def verdict(data: dict) -> str:
+    version = data.get("schema_version")
+    if version not in KNOWN_SCHEMAS:
+        raise ValueError(
+            f"schema_version {version!r} is not one this reader knows {sorted(KNOWN_SCHEMAS)}; "
+            "re-run the harness or update analysis/when_local_wins.py"
+        )
     env = data.get("env", {})
     runs = _runs_by_metric(data)
     derived = data.get("derived", {})
     lines: list[str] = []
+    if env.get("runtime") == "fake":
+        lines.append("SYNTHETIC RESULT (runtime 'fake'): not a measurement.")
+        lines.append("")
 
     chip = env.get("chip", "unknown machine")
     rt = f"{env.get('runtime', '?')} {env.get('runtime_version', '?')}"
@@ -46,7 +97,8 @@ def verdict(data: dict) -> str:
     lines.append("Latency")
     if ttft is not None and tpot is not None:
         lines.append(
-            f"  Measured TTFT {ttft:.1f} ms, TPOT {tpot:.1f} ms, {tps:.1f} tok/s single stream."
+            f"  Measured TTFT {ttft:.1f} ms, TPOT {tpot:.1f} ms, "
+            f"{_fmt(tps)} tok/s single stream."
         )
         lines.append(
             "  On a short single-stream request there is no network round trip, so this is"
@@ -63,6 +115,8 @@ def verdict(data: dict) -> str:
         )
         lines.append("  batched API serving is where throughput wins.")
     lines.append("")
+
+    lines.extend(_memory_lines(data))
 
     # Privacy
     lines.append("Privacy")
@@ -102,7 +156,7 @@ def verdict(data: dict) -> str:
     rl = derived.get("roofline")
     if rl and tps is not None:
         ceiling = rl.get("tokens_per_sec_ceiling")
-        if ceiling:
+        if ceiling:  # a missing or zero ceiling has nothing to compare against
             frac = 100.0 * tps / ceiling
             lines.append("Efficiency")
             lines.append(
@@ -126,7 +180,11 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     with open(args.results) as f:
         data = json.load(f)
-    print(verdict(data))
+    try:
+        print(verdict(data))
+    except ValueError as exc:  # an unknown schema_version: a message, not a traceback
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
