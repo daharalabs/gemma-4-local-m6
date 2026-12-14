@@ -43,7 +43,7 @@ All sizes are decimal GB (bytes / 1e9).
 | `model` | Variant name from the registry, e.g. "E4B". |
 | `repo_id` | HF id loaded. |
 | `quant` | "full", "eight_bit", "four_bit". |
-| `quant_detail` | The concrete format, e.g. `"int4"`, `"int8"`, `"bf16"`, `"Q4_K_M"`, `"Q8_0"`. |
+| `quant_detail` | The concrete format, e.g. `"mlx-int4"`, `"Q4_K_M"`, `"Q8_0"`. |
 | `runtime` | "mlx-lm" or "llama.cpp". |
 | `context_len` | The configured context (`--context`). The MLX path does not use it and the fixed prompt is short, so it is not the sequence length of the run. |
 | `metric` | `"tpot_ms"`, `"ttft_ms"`, `"cold_start_s"`, `"tokens_per_sec"`, `"peak_rss_gb"`, `"max_concurrent_users"`. |
@@ -56,7 +56,7 @@ All sizes are decimal GB (bytes / 1e9).
 
 `cold_start_s` is only present when the harness itself loaded the model (mlx-lm, or a spawned llama-server). A run attached to an already running llama-server has no `cold_start_s` run: the server was already warm, so there is nothing to measure. No `NaN` is ever written.
 
-`peak_rss_gb` is the peak resident set of the process tree that holds the model (see `observed.memory.rss_scope`). On Apple Silicon the resident set usually excludes Metal buffers, so the Metal peak is reported next to it in `observed.memory`.
+`peak_rss_gb` is the peak resident set of the process tree that holds the model (see `observed.memory.rss_scope`). It is only written when that scope is `"process-tree"`: a client-only or unreadable RSS is not a measurement of the model and is left out of `runs[]`. On Apple Silicon the resident set usually excludes Metal buffers, so the Metal peak is reported next to it in `observed.memory`.
 
 ## `observed` — readings taken during the run `[MEASURE]`
 
@@ -66,19 +66,20 @@ All sizes are decimal GB (bytes / 1e9).
 
 | Field | Meaning |
 |---|---|
-| `peak_rss_gb` | Peak resident set of the sampled processes (decimal GB). |
-| `rss_scope` | `"process-tree"`, or `"client-only"` when the model lives in a llama-server the sampler could not see (pass `--server-pid`). |
+| `peak_rss_gb` | Peak resident set of the sampled processes (decimal GB); `null` when no sampled process could be read. |
+| `rss_scope` | `"process-tree"`; `"client-only"` when the model lives in a llama-server the sampler could not see (pass `--server-pid`); `"unreadable"` when the requested pids could not be read. For the last two, `headroom_gb`, `headroom_basis` and `over_limit` are `null`, since a client's RSS says nothing about the model's footprint. |
 | `metal_peak_gb`, `metal_recommended_working_set_gb` | MLX's peak Metal allocation during the run and the device's recommended working set; `null` when not MLX or MLX does not expose them. |
 | `memory_total_gb` | `hw.memsize` in decimal GB; `null` if unreadable (no assumed size). |
 | `limit_gb`, `limit_source` | The limit used for headroom: `"detected"` (= total), `"what-if"` (`--memory-limit-gb`), or `"unavailable"` (null). |
-| `headroom_gb`, `headroom_basis` | Limit or working set minus the larger of peak RSS and Metal peak. Basis is `"what-if-limit"`, `"metal-recommended-working-set"`, `"memory-total"` or null. |
-| `over_limit` | Whether the footprint exceeded `limit_gb` (null without a limit). A what-if of 24 sets this, never `spilled`. |
+| `headroom_gb`, `headroom_basis` | Arithmetic on the readings (listed here for context, not an observation itself): limit or working set minus the larger of peak RSS and Metal peak. Basis is `"what-if-limit"`, `"metal-recommended-working-set"`, `"memory-total"` or null. The larger-of rule can understate the footprint (RSS usually excludes Metal buffers), so headroom is an upper bound; a llama.cpp run has no Metal reading, so its RSS may also exclude GPU buffers. |
+| `over_limit` | Arithmetic on the readings: whether the footprint exceeded `limit_gb` (null without a limit or a trustworthy RSS). A what-if of 24 sets this, never `spilled`. |
 | `swap_start_gb`, `swap_min_gb`, `swap_peak_gb` | System swap in use at the start, its running minimum and its peak during the run. |
-| `swap_increase_gb` | The largest rise above the running minimum. Swap is system-wide, so another job freeing swap does not hide this run's growth, but the reading cannot tell whose pages were swapped. |
-| `swap_tolerance_gb` | The noise allowance used by the spill rule (recorded so the threshold is never hidden). |
-| `pressure_start`, `pressure_peak` | `kern.memorystatus_vm_pressure_level` (1 normal, 2 warn, 4 critical) at the start and its peak; `null` when unreadable. A rise only counts from level 1. |
-| `memorystatus_level_start/end`, `compressor_segments_start/end` | Raw `kern.memorystatus_level` and `vm.compressor.segment.total`. Recorded, never used to decide: macOS compresses memory before it swaps, so a compressor-bound run can show neither spill signal. |
+| `swap_increase_gb` | The largest rise above the running minimum. Swap is system-wide, so another job freeing swap does not hide this run's growth, but the reading cannot tell whose pages were swapped; it also means a dip and a return (another job exits, then swap climbs back) counts as a rise, and loading the model, which is inside the window, can push other processes' pages out. Both are false-positive directions. |
+| `swap_tolerance_gb` | The noise allowance used by the spill rule, recorded so the threshold is never hidden. **Provisional and unmeasured** until the first committed result records this machine's idle swap wobble. |
+| `pressure_start`, `pressure_peak` | `kern.memorystatus_vm_pressure_level` (1 normal, 2 warn, 4 critical), read once at the start and then about once a second (a single probe at the start; if it is unreadable the pressure rule is off for the run); `null` when unreadable. A rise only counts from level 1, so a run that starts in warn can only show swap, and a transient rise caused by another job counts. |
+| `memorystatus_level_start`, `memorystatus_level_end`, `compressor_segments_start`, `compressor_segments_end` | Raw `kern.memorystatus_level` and `vm.compressor.segment.total`. Recorded, never used to decide: macOS compresses memory before it swaps, so a compressor-bound run can show neither spill signal. |
 | `spilled` | `swap_increase_gb > swap_tolerance_gb`, or pressure rose from level 1. |
+| `sampler_error` | `null`, or the error that stopped the sampling thread or the final sample (the readings then cover only part of the run). |
 
 ## `protocol` — what was run
 
@@ -105,5 +106,5 @@ All sizes are decimal GB (bytes / 1e9).
 
 ## Changelog
 
-- **1.1 → 1.2:** `value` of the latency and throughput runs is the median (it was the mean), and `iterations` keeps every iteration's value. New top-level `observed` (memory: peak RSS, Metal peak, swap and pressure readings, the spill verdict, headroom and the what-if flag) replaces the undocumented `derived.memory`; new top-level `protocol`. Spill is now an observed swap increase or pressure rise, not "peak RSS above RAM". Memory readings are decimal GB and a missing `hw.memsize` gives `null`, not an assumed 32 GB. `quant_detail` drops the `mlx-` prefix (`int4`). `report.py` refuses to write `NaN`/infinity. `derived` is documented as the code writes it. No curated result files existed under 1.1, so nothing was migrated.
+- **1.1 → 1.2:** `value` of the latency and throughput runs is the median (it was the mean), and `iterations` keeps every iteration's value. New top-level `observed` (memory: peak RSS, Metal peak, swap and pressure readings, the spill verdict, headroom and the what-if flag) replaces the undocumented `derived.memory`; new top-level `protocol`. Spill is now an observed swap increase or pressure rise, not "peak RSS above RAM". Memory readings are decimal GB and a missing `hw.memsize` gives `null`, not an assumed 32 GB. `report.py` refuses to write `NaN`/infinity. `derived` is documented as the code writes it. No curated result files existed under 1.1, so nothing was migrated.
 - **1.0 → 1.1:** `memory_bandwidth_gb_s` is detected from the chip and memory size (M6: 16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]) or taken from `--bandwidth-gb-s`, and may be `null`; the run refuses a roofline without it. `unified_memory_gb` is now GiB-based (a 32 GB Mac reads 32, not 34). No result files existed under 1.0, so nothing was migrated.

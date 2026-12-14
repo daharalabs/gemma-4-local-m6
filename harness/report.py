@@ -12,6 +12,7 @@ import json
 import os
 import platform
 import sys
+import tempfile
 import warnings
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -161,10 +162,15 @@ class Report:
                 f"refusing to write results: a value is NaN or infinite ({exc}). "
                 "A run that produced no tokens has no measurement."
             ) from exc
-        tmp = f"{path}.tmp"
-        with open(tmp, "w") as f:
-            f.write(text + "\n")
-        os.replace(tmp, path)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(text + "\n")
+            os.replace(tmp, path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
 
     def human_table(self) -> str:
         """A terminal-friendly summary. The reproducibility line comes first on

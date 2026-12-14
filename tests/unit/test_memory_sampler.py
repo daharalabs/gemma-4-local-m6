@@ -141,13 +141,25 @@ def test_pids_fn_is_read_at_every_sample_and_empty_means_this_process():
     assert s.reading().peak_rss_gb > 0
 
 
-def test_a_vanished_pid_is_skipped_without_raising():
+def test_unreadable_pids_give_no_rss_and_no_headroom_not_zero():
     s = MemorySampler(pids_fn=lambda: [2**22 + 12345], interval_s=3600,
+                      limit_gb=34.0, limit_source="detected", memory_total_gb=34.0,
                       swap_probe=Probes().swap, pressure_probe=lambda: None,
                       level_probe=lambda: None, compressor_probe=lambda: None)
     with s:
         pass
-    assert s.reading().peak_rss_gb == 0.0
+    r = s.reading()
+    assert r.peak_rss_gb is None and r.rss_scope == "unreadable"
+    assert r.headroom_gb is None and r.over_limit is None
+
+
+def test_a_negative_pid_does_not_crash_the_sampler():
+    s = MemorySampler(pids_fn=lambda: [-1], interval_s=3600, swap_probe=Probes().swap,
+                      pressure_probe=lambda: None, level_probe=lambda: None,
+                      compressor_probe=lambda: None)
+    with s:
+        pass
+    assert s.reading().rss_scope == "unreadable"
 
 
 def test_rss_scope_passes_through():
@@ -238,3 +250,190 @@ def test_no_warning_noise_when_everything_is_readable():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         memory_limit(None, _runner("34359738368"))
+
+
+# --- review follow-ups ------------------------------------------------------------------
+
+
+def test_client_only_never_reports_headroom_or_over_limit():
+    s = sampler(Probes(), limit_gb=34.36, limit_source="detected", memory_total_gb=34.36,
+                rss_scope="client-only")
+    with s:
+        pass
+    r = s.reading()
+    assert r.rss_scope == "client-only" and r.peak_rss_gb is not None  # still reported as such
+    assert (r.headroom_gb, r.headroom_basis, r.over_limit) == (None, None, None)
+
+
+def test_client_only_with_a_metal_peak_still_has_a_footprint():
+    s = sampler(Probes(), limit_gb=34.36, limit_source="detected", memory_total_gb=34.36,
+                rss_scope="client-only", metal_read=lambda: (20.0, 26.8))
+    with s:
+        pass
+    r = s.reading()
+    assert r.over_limit is False and r.headroom_basis == "metal-recommended-working-set"
+
+
+def test_a_swap_rise_exactly_at_the_tolerance_is_not_a_spill():
+    r = run(Probes(swap_gb=18.0), [18.5], swap_tolerance_gb=0.5)
+    assert r.swap_increase_gb == 0.5 and r.spilled is False
+
+
+def test_the_same_pid_listed_twice_is_counted_once():
+    one = MemorySampler(pids_fn=lambda: [os.getpid()], interval_s=3600,
+                        swap_probe=Probes().swap, pressure_probe=lambda: None,
+                        level_probe=lambda: None, compressor_probe=lambda: None)
+    two = MemorySampler(pids_fn=lambda: [os.getpid(), os.getpid()], interval_s=3600,
+                        swap_probe=Probes().swap, pressure_probe=lambda: None,
+                        level_probe=lambda: None, compressor_probe=lambda: None)
+    assert two._rss_bytes() < one._rss_bytes() * 1.5  # not doubled
+
+
+def test_the_background_thread_samples_and_catches_a_pressure_blip_that_ends_before_exit():
+    import time
+
+    p = Probes(swap_gb=1.0, pressure=1)
+    s = MemorySampler(interval_s=0.01, pressure_interval_s=0.0, swap_probe=p.swap,
+                      pressure_probe=p.pressure_probe, level_probe=p.level_probe,
+                      compressor_probe=p.compressor_probe)
+    with s:
+        p.pressure = 2
+        time.sleep(0.15)  # the thread, not the enter/exit samples, must see this
+        p.pressure = 1
+    r = s.reading()
+    assert r.pressure_peak == 2 and r.spilled is True
+
+
+def test_the_background_thread_catches_a_swap_spike_that_returns_before_exit():
+    import time
+
+    p = Probes(swap_gb=1.0)
+    s = MemorySampler(interval_s=0.01, swap_probe=p.swap, pressure_probe=p.pressure_probe,
+                      level_probe=p.level_probe, compressor_probe=p.compressor_probe)
+    with s:
+        p.swap_gb = 3.0
+        time.sleep(0.15)
+        p.swap_gb = 1.0
+    assert s.reading().swap_peak_gb == 3.0
+
+
+def test_pressure_is_throttled_between_samples():
+    calls = []
+    p = Probes()
+    s = MemorySampler(interval_s=3600, pressure_interval_s=1000.0, swap_probe=p.swap,
+                      pressure_probe=lambda: calls.append(1) or 1,
+                      level_probe=p.level_probe, compressor_probe=p.compressor_probe)
+    with s:
+        for t in (1.0, 2.0, 3.0):
+            s._sample(t)
+    assert len(calls) == 2  # the first sample and the final one only
+
+
+def test_a_probe_that_raises_in_the_thread_is_recorded_not_silent():
+    import time
+
+    p = Probes()
+    boom = {"on": False}
+
+    def swap():
+        if boom["on"]:
+            raise RuntimeError("probe broke")
+        return p.swap()
+
+    s = MemorySampler(interval_s=0.01, swap_probe=swap, pressure_probe=lambda: None,
+                      level_probe=lambda: None, compressor_probe=lambda: None)
+    with s:
+        boom["on"] = True
+        time.sleep(0.1)
+    assert "probe broke" in (s.reading().sampler_error or "")
+
+
+def test_a_failing_final_sample_does_not_mask_the_measured_blocks_exception():
+    p = Probes()
+    boom = {"on": False}
+
+    def swap():
+        if boom["on"]:
+            raise RuntimeError("late probe failure")
+        return p.swap()
+
+    s = MemorySampler(interval_s=3600, swap_probe=swap, pressure_probe=lambda: None,
+                      level_probe=lambda: None, compressor_probe=lambda: None)
+    with pytest.raises(KeyError):
+        with s:
+            boom["on"] = True
+            raise KeyError("the real error")
+    assert "late probe failure" in s.reading().sampler_error
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_non_finite_limit_is_rejected(bad):
+    with pytest.raises(ValueError, match="positive number"):
+        memory_limit(bad, _runner("1"))
+
+
+@pytest.mark.parametrize("raw", ["0", "-5", "abc", "²", "", None])
+def test_a_malformed_or_zero_memsize_counts_as_unreadable(raw):
+    with pytest.warns(UserWarning, match="hw.memsize"):
+        assert memory_limit(None, _runner(raw)) == (None, None, "unavailable")
+
+
+# --- Metal probes against a fake mlx.core (CI has no mlx) ---------------------------------
+
+
+def _fake_mx(monkeypatch, **attrs):
+    import sys
+    import types
+
+    core = types.ModuleType("mlx.core")
+    for k, v in attrs.items():
+        setattr(core, k, v)
+    pkg = types.ModuleType("mlx")
+    pkg.core = core
+    monkeypatch.setitem(sys.modules, "mlx", pkg)
+    monkeypatch.setitem(sys.modules, "mlx.core", core)
+    return core
+
+
+def test_metal_read_uses_the_top_level_api(monkeypatch):
+    from harness.memory import metal_read
+
+    _fake_mx(monkeypatch, get_peak_memory=lambda: 20 * GB,
+             device_info=lambda: {"max_recommended_working_set_size": 26_800_000_000})
+    assert metal_read() == (20.0, 26.8)
+
+
+def test_metal_read_falls_back_to_the_old_metal_namespace(monkeypatch):
+    import types
+
+    from harness.memory import metal_read
+
+    core = _fake_mx(monkeypatch)
+    core.metal = types.SimpleNamespace(get_peak_memory=lambda: 5 * GB,
+                                       device_info=lambda: {})
+    assert metal_read() == (5.0, None)
+
+
+def test_metal_read_and_reset_degrade_to_nothing_without_mlx(monkeypatch):
+    import sys
+
+    from harness.memory import metal_read, metal_reset
+
+    monkeypatch.setitem(sys.modules, "mlx", None)
+    monkeypatch.setitem(sys.modules, "mlx.core", None)
+    assert metal_read() == (None, None)
+    metal_reset()  # must not raise
+
+
+def test_metal_reset_prefers_the_top_level_then_the_old_api(monkeypatch):
+    import types
+
+    from harness.memory import metal_reset
+
+    calls = []
+    core = _fake_mx(monkeypatch, reset_peak_memory=lambda: calls.append("top"))
+    metal_reset()
+    del core.reset_peak_memory
+    core.metal = types.SimpleNamespace(reset_peak_memory=lambda: calls.append("old"))
+    metal_reset()
+    assert calls == ["top", "old"]

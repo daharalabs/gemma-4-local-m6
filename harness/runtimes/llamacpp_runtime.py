@@ -142,6 +142,8 @@ class LlamaCppRuntime(Runtime):
             "temperature": temperature,
             "stream": True,
             "stream_options": {"include_usage": True},
+            # TTFT must be a real prefill, not a prompt-cache hit from the warm-up generation.
+            "cache_prompt": False,
         }
         per_token_ms: list[float] = []
         pieces: list[str] = []

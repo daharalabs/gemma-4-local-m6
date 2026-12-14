@@ -170,7 +170,9 @@ RUNNER = {"machdep.cpu.brand_string": "Apple M6", "hw.memsize": str(32 * GIB)}.g
 class _Varying(FakeRuntime):
     """A fake whose iterations differ: warm-up, then TPOT 10, 10 and 40 ms (median 10, mean 20)."""
 
-    steps = iter([10.0, 10.0, 10.0, 40.0])
+    def __init__(self):
+        super().__init__()
+        self.steps = iter([10.0, 10.0, 10.0, 40.0])
 
     def generate(self, prompt, max_tokens=128, temperature=0.0):
         step = next(self.steps)
@@ -261,3 +263,66 @@ def test_an_attached_llama_server_is_reported_client_only(
     report = bench.run_bench(_args(runtime="llamacpp", llama_server_url=stub.url), RUNNER)
     assert report.observed["memory"]["rss_scope"] == "client-only"
     assert report.observed["memory"]["metal_peak_gb"] is None  # not an MLX run
+
+
+def test_an_attached_server_with_a_server_pid_is_sampled_as_a_process_tree(
+    patched, stub_llama_server, monkeypatch
+):
+    import os
+
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    args = _args(runtime="llamacpp", llama_server_url=stub.url, server_pid=os.getpid())
+    report = bench.run_bench(args, RUNNER)
+    mem = report.observed["memory"]
+    assert mem["rss_scope"] == "process-tree" and mem["peak_rss_gb"] > 0
+    assert any(r.metric == "peak_rss_gb" for r in report.runs)
+
+
+def test_a_client_only_rss_is_not_written_as_a_run_and_has_no_headroom(
+    patched, stub_llama_server, monkeypatch
+):
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    report = bench.run_bench(
+        _args(runtime="llamacpp", llama_server_url=stub.url, memory_limit_gb=None), RUNNER
+    )
+    mem = report.observed["memory"]
+    assert mem["rss_scope"] == "client-only"
+    assert (mem["headroom_gb"], mem["over_limit"]) == (None, None)
+    assert not any(r.metric == "peak_rss_gb" for r in report.runs)
+
+
+def test_an_unreadable_server_pid_is_reported_not_zero(patched, stub_llama_server, monkeypatch):
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    args = _args(runtime="llamacpp", llama_server_url=stub.url, server_pid=2**22 + 777)
+    mem = bench.run_bench(args, RUNNER).observed["memory"]
+    assert mem["rss_scope"] == "unreadable" and mem["peak_rss_gb"] is None
+
+
+def test_metal_is_wired_only_for_the_mlx_runtime(patched, monkeypatch):
+    seen = []
+    monkeypatch.setattr(bench, "metal_reset", lambda: seen.append("reset"))
+    monkeypatch.setattr(bench, "metal_read", lambda: (3.0, 26.8))
+
+    class _FakeMlx(FakeRuntime):
+        name = "mlx-lm"
+
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: _FakeMlx())
+    mem = bench.run_bench(_args(runtime="mlx", memory_limit_gb=None), RUNNER).observed["memory"]
+    assert seen == ["reset"] and mem["metal_peak_gb"] == 3.0
+    assert mem["headroom_basis"] == "metal-recommended-working-set"
+    seen.clear()
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: FakeRuntime())
+    mem = bench.run_bench(_args(), RUNNER).observed["memory"]  # runtime "fake"
+    assert seen == [] and mem["metal_peak_gb"] is None

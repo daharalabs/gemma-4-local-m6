@@ -209,7 +209,10 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime, run
         report.add_run(
             Run(**common, metric="cold_start_s", value=round(cold_start_s, 3), n_iters=1)
         )
-    report.add_run(Run(**common, metric="peak_rss_gb", value=mem_reading.peak_rss_gb, n_iters=1))
+    if mem_reading.rss_scope == "process-tree":  # a client-only or unreadable RSS is not a run
+        report.add_run(
+            Run(**common, metric="peak_rss_gb", value=mem_reading.peak_rss_gb, n_iters=1)
+        )
     if conc is not None:
         report.add_run(Run(**common, metric="max_concurrent_users",
                            value=float(conc.max_users_within_budget), n_iters=1))
@@ -305,7 +308,8 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
     )
     p.add_argument("--max-tokens", type=int, default=128)
     p.add_argument(
-        "--iters", type=int, default=5, help="Generations to average over (variance is reported)."
+        "--iters", type=int, default=5,
+        help="Measured generations per run (the headline is their median; stdev is reported).",
     )
     p.add_argument(
         "--warmup", type=int, default=1, help="Leading tokens dropped from the TPOT median."

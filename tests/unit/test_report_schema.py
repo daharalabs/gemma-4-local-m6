@@ -147,3 +147,18 @@ def test_a_written_file_replaces_atomically_and_has_the_new_blocks(tmp_path):
     data = json.loads(out.read_text())
     assert data["observed"]["memory"]["spilled"] is False and data["protocol"]["max_tokens"] == 128
     assert not (tmp_path / "results.json.tmp").exists()
+
+
+def test_a_failed_replace_cleans_up_the_temp_file(tmp_path, monkeypatch):
+    import os
+
+    report = Report(env=_complete_env())
+    report.add_run(_sample_run())
+
+    def boom(src, dst):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="disk went away"):
+        report.write(str(tmp_path / "results.json"))
+    assert list(tmp_path.iterdir()) == []  # no results.json and no stray temp file
