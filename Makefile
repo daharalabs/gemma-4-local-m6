@@ -31,7 +31,7 @@ install-mlx:  ## Add the Apple Silicon runtime (macOS arm64)
 install-export:  ## Add the BF16 load + AWQ/GPTQ export recipes (CUDA machine)
 	pip install -e '.[export]'
 
-download:  ## Download a variant from Hugging Face (needs HF_TOKEN)
+download:  ## Download a variant from Hugging Face (token optional)
 	python -m models.download --variant $(VARIANT)
 
 ladder:  ## Build every rung (full/eight_bit/four_bit) of VARIANT for TARGET

@@ -1,13 +1,16 @@
 """Pull a Gemma 4 variant from Hugging Face and sanity-check its size.
 
 Reads the variant from ``registry.yaml``, downloads it into ``MODEL_DIR``, and checks
-the downloaded size against the expected weight memory from the parameter count. The HF
-token is read from the environment (``HF_TOKEN``); it is never stored in the repo.
+the downloaded size against the expected weight memory from the parameter count.
 
-Only ``google/gemma-4-26B-A4B`` is citation-verified (FACTS [C2]). For the other four
-variants the registry carries ``verified: false``, and this script prints a warning
-asking you to confirm the exact repo id on Hugging Face before trusting the pull, rather
-than asserting an id we did not read from the source.
+Auth: ``huggingface_hub`` uses ``HF_TOKEN`` from the process environment, else the login
+cached by ``hf auth login``. Nothing here reads ``.env`` and no token is stored in the repo.
+The Gemma 4 repos are not gated (FACTS [C22]), so a token is optional for them; a repo that
+is gated gets a clear "accept the license at <url>" message, not a traceback.
+
+A registry entry with ``verified: false`` has an id that was not read from a source; this
+script prints a warning and asks you to confirm it. ``python -m models.download --check``
+probes every id on the hub (read-only) and lists any fallback it would use.
 """
 
 from __future__ import annotations
@@ -15,8 +18,102 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from dataclasses import dataclass
 
 from . import get_variant, load_registry
+
+# Everything a runtime needs: weights, configs, tokenizer, the chat template (*.jinja).
+ALLOW_PATTERNS = [
+    "*.safetensors", "*.json", "*.model", "*.txt", "*.jinja", "tokenizer*",
+]
+
+MANDATORY_VARIANT = "E4B"
+
+
+@dataclass(frozen=True)
+class AccessResult:
+    repo_id: str
+    status: str  # "ok" | "gated" | "not_found" | "error"
+    detail: str
+    gated: bool | None = None
+
+
+class RepoUnavailableError(RuntimeError):
+    """No registry id (primary or fallback) is reachable."""
+
+
+class GatedAccessError(RuntimeError):
+    """The repo is gated and this account has not been granted access."""
+
+
+def _license_url(repo_id: str) -> str:
+    return f"https://huggingface.co/{repo_id}"
+
+
+def _token() -> str | None:
+    from huggingface_hub import get_token
+
+    return get_token()
+
+
+def _make_api():
+    from huggingface_hub import HfApi
+
+    return HfApi()
+
+
+def print_token_note() -> None:
+    """Say how to authenticate, only when no token is found (env or cached login)."""
+    if not _token():
+        print(
+            "[note] No Hugging Face token found. The Gemma 4 repos are public, so this is "
+            "fine for them; for a gated repo run `hf auth login` or export HF_TOKEN.",
+            file=sys.stderr,
+        )
+
+
+def check_access(repo_id: str, api=None, token: str | None = None) -> AccessResult:
+    """Probe ``repo_id`` with ``auth_check`` (``model_info`` succeeds for gated repos)."""
+    from huggingface_hub.errors import GatedRepoError, RepositoryNotFoundError
+
+    api = api or _make_api()
+    try:
+        api.auth_check(repo_id, token=token)
+        info = api.model_info(repo_id, token=token)
+    except GatedRepoError:  # a subclass of RepositoryNotFoundError: test it first
+        return AccessResult(
+            repo_id, "gated",
+            f"gated: accept the license at {_license_url(repo_id)} and retry", True,
+        )
+    except RepositoryNotFoundError:
+        return AccessResult(repo_id, "not_found", "repo not found or not authorized")
+    except Exception as e:  # noqa: BLE001 - report any hub/network failure verbatim
+        return AccessResult(repo_id, "error", f"{type(e).__name__}: {e}")
+    licenses = [t for t in getattr(info, "tags", []) if str(t).startswith("license:")]
+    return AccessResult(
+        repo_id, "ok", f"gated={info.gated} {' '.join(licenses)}".strip(), bool(info.gated)
+    )
+
+
+def resolve_repo_id(
+    variant: str, api=None, token: str | None = None
+) -> tuple[str, list[AccessResult]]:
+    """First reachable id among ``repo_id`` and ``fallback_repo_ids``; says when it falls back."""
+    spec = get_variant(variant)
+    candidates = [spec["repo_id"], *spec.get("fallback_repo_ids", [])]
+    results: list[AccessResult] = []
+    for i, repo_id in enumerate(candidates):
+        r = check_access(repo_id, api=api, token=token)
+        results.append(r)
+        if r.status == "ok":
+            if i > 0:
+                print(f"[note] {variant}: using fallback {repo_id} "
+                      f"({candidates[0]} unavailable)", file=sys.stderr)
+            return repo_id, results
+        if r.status == "gated":  # gated is a permission problem: a fallback id would not fix it
+            raise GatedAccessError(f"{variant}: {r.detail}")
+    tried = "; ".join(f"{r.repo_id} -> {r.status} ({r.detail})" for r in results)
+    raise RepoUnavailableError(f"{variant}: no reachable repo id. Tried: {tried}")
 
 
 def expected_full_gb(params_billions: float) -> float:
@@ -34,33 +131,47 @@ def dir_size_gb(path: str) -> float:
     return total / 1_000_000_000
 
 
-def download(variant: str, model_dir: str | None = None, revision: str | None = None) -> str:
+def download(
+    variant: str,
+    model_dir: str | None = None,
+    revision: str | None = None,
+    *,
+    api=None,
+    downloader=None,
+) -> str:
     """Download ``variant`` into ``model_dir`` and return the local path."""
-    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import GatedRepoError
+
+    if downloader is None:
+        from huggingface_hub import snapshot_download as downloader
 
     spec = get_variant(variant)
-    repo_id = spec["repo_id"]
+    token = _token()
+    repo_id, _ = resolve_repo_id(variant, api=api, token=token)
     if not spec.get("verified", False):
         print(
-            f"[warn] {variant}: repo id {repo_id!r} follows Google's Gemma-4 naming "
-            "but is not citation-verified. Confirm the exact id on Hugging Face before "
-            "relying on this pull.",
+            f"[warn] {variant}: repo id {repo_id!r} is not citation-verified. "
+            "Run `python -m models.download --check` and confirm it on Hugging Face.",
             file=sys.stderr,
         )
 
-    token = os.environ.get("HF_TOKEN") or None
     model_dir = model_dir or os.environ.get("MODEL_DIR", "./models/weights")
     target = os.path.join(model_dir, variant)
     os.makedirs(target, exist_ok=True)
 
     print(f"Downloading {repo_id} -> {target}")
-    local = snapshot_download(
-        repo_id=repo_id,
-        revision=revision,
-        local_dir=target,
-        token=token,
-        allow_patterns=["*.safetensors", "*.json", "*.model", "*.txt", "tokenizer*"],
-    )
+    try:
+        local = downloader(
+            repo_id=repo_id,
+            revision=revision,
+            local_dir=target,
+            token=token,
+            allow_patterns=ALLOW_PATTERNS,
+        )
+    except GatedRepoError as e:
+        raise GatedAccessError(
+            f"{variant}: gated: accept the license at {_license_url(repo_id)} and retry"
+        ) from e
 
     got = dir_size_gb(local)
     want = expected_full_gb(spec["params_total_b"])
@@ -75,15 +186,35 @@ def download(variant: str, model_dir: str | None = None, revision: str | None = 
     return local
 
 
+def _check_all(reg: dict, api=None) -> int:
+    """Print one line per variant; exit 1 only if the mandatory variant is unreachable."""
+    api = api or _make_api()
+    token = _token()
+    mandatory_ok = False
+    for name in reg["variants"]:
+        try:
+            repo_id, results = resolve_repo_id(name, api=api, token=token)
+            r = results[-1]
+            print(f"  {name:<8} {repo_id:<28} {r.status}  {r.detail}")
+            mandatory_ok |= name == MANDATORY_VARIANT
+        except (RepoUnavailableError, GatedAccessError) as e:
+            status = "gated" if isinstance(e, GatedAccessError) else "not_found"
+            detail = str(e).removeprefix(f"{name}: ")
+            print(f"  {name:<8} {get_variant(name)['repo_id']:<28} {status}  {detail}")
+    return 0 if mandatory_ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     reg = load_registry()
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--variant", default=os.environ.get("GEMMA_VARIANT", "E4B"),
+    p.add_argument("--variant", default=os.environ.get("GEMMA_VARIANT", MANDATORY_VARIANT),
                    choices=sorted(reg["variants"]),
                    help="Which Gemma 4 variant to pull.")
     p.add_argument("--model-dir", default=None, help="Where to store weights (default $MODEL_DIR).")
     p.add_argument("--revision", default=None, help="Optional HF revision/commit to pin.")
     p.add_argument("--list", action="store_true", help="List the variants and exit.")
+    p.add_argument("--check", action="store_true",
+                   help="Probe every registry id on the hub (read-only) and exit.")
     args = p.parse_args(argv)
 
     if args.list:
@@ -94,11 +225,18 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
-    if not os.environ.get("HF_TOKEN"):
-        print("[note] HF_TOKEN is not set. Gemma weights are gated; accept the license on "
-              "the model page and set HF_TOKEN in your .env before downloading.", file=sys.stderr)
+    if args.check:
+        return _check_all(reg)
 
-    download(args.variant, model_dir=args.model_dir, revision=args.revision)
+    print_token_note()
+    try:
+        download(args.variant, model_dir=args.model_dir, revision=args.revision)
+    except RepoUnavailableError as e:
+        print(f"[error] {e}", file=sys.stderr)
+        return 3
+    except GatedAccessError as e:
+        print(f"[error] {e}", file=sys.stderr)
+        return 4
     return 0
 
 

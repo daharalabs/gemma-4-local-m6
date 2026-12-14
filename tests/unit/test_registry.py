@@ -42,15 +42,18 @@ def test_moe_variant_expert_config_matches_facts():
     assert spec["active_params_b"] == 3.8
 
 
-def test_only_moe_id_is_marked_verified():
-    # Honesty: only google/gemma-4-26B-A4B is citation-verified (FACTS [C2]).
-    reg = load_registry()
-    assert reg["variants"]["26B-A4B"]["verified"] is True
-    for name, spec in reg["variants"].items():
-        if name != "26B-A4B":
-            assert spec["verified"] is False, (
-                f"{name} should be marked unverified until confirmed on HF"
-            )
+def test_every_verified_id_is_cited_in_facts():
+    # Honesty: verified: true needs a hub read cited in a FACTS [C2] or [C22] line.
+    import re
+    from pathlib import Path
+
+    facts = (Path(__file__).parents[2] / "FACTS.md").read_text(encoding="utf-8")
+    cited = "\n".join(re.findall(r"^- \[C22?\] .*$", facts, flags=re.M))
+    c22 = re.search(r"^- \[C22\] .*$", facts, flags=re.M)
+    assert c22 and "gated=False" in c22.group(0), "FACTS [C22] must record the gated state"
+    for name, spec in load_registry()["variants"].items():
+        if spec["verified"]:
+            assert spec["repo_id"] in cited, f"{name}: {spec['repo_id']} not cited in [C2]/[C22]"
 
 
 def test_bytes_per_param_ladder():

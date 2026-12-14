@@ -117,9 +117,9 @@ ceiling or an estimate, never as an observation.
    pip install -e '.[mlx]'          # macOS arm64, for the MLX path
    ```
 
-2. **Set your environment.** Copy `.env.example` to `.env` and fill in `HF_TOKEN`.
-   Gemma weights are gated, so accept the license on the model page first. Nothing here
-   reads a key from anywhere but the environment.
+2. **Set your environment.** A Hugging Face token is optional: the Gemma 4 repos are public
+   (Apache-2.0, FACTS [C22]). For a gated repo run `hf auth login` or export `HF_TOKEN`.
+   Nothing loads `.env` automatically; nothing here reads a key from anywhere but the environment.
 
 3. **Download a variant.** Start with E4B; it fits 32GB at every rung.
 
@@ -164,7 +164,7 @@ code cannot drift.
 # 0. install (core + analysis + dev), then the Apple Silicon runtime
 pip install -e '.[analysis,dev]' && pip install -e '.[mlx]'
 
-# 1. pull a variant (needs HF_TOKEN in your environment / .env)
+# 1. pull a variant (a token is optional; see step 2)
 python -m models.download --variant E4B
 
 # 2. build every rung: full (fp16) -> eight_bit (INT8) -> four_bit (INT4)
