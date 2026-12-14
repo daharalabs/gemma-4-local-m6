@@ -65,9 +65,11 @@ historical comparison.
   E4B unreachable; 2 not enough free disk (also argparse usage errors); 3 no reachable repo id; 4 gated repo; 5 `--verify`
   found missing or truncated files; 6 hub unreachable during `--verify`. `ALLOW_PATTERNS` includes `*.jinja` (the chat
   template, which S4-S6 need). Free-disk rule: refuse when `free < (expected - already) * 1.10`; the 10% margin is a ruling
-  (the design has no free-disk rule). `already` counts `.cache/huggingface/download/*.incomplete` partials; the post-download
-  check ignores `.cache`. If any matching hub file lacks a size, the expected size falls back (all or nothing) to the BF16
+  (the design has no free-disk rule). `already` is every byte under the target, including `.cache/huggingface/**` (partials and hub
+  metadata, a few KB); the post-download check ignores `.cache`. A plain download that hits a non-gated hub or network error
+  still ends in a traceback (Python exit 1); only `--verify` maps those (exit 6). If any matching hub file lacks a size, the expected size falls back (all or nothing) to the BF16
   estimate and prints `size source: bf16-estimate`. `--verify` without `--revision` compares against hub HEAD.
+- **Deferred from S3:** the pre-quantized `mlx-community` cross-check (design §9, allowed only as a labelled cross-check) belongs to S5.
 - **Tests for the hub** build exceptions with `cls.__new__` because `GatedRepoError(...)` needs a live HTTP response; a gated
   repo is `GatedRepoError`, a subclass of `RepositoryNotFoundError`, so catch it first. `model_info` succeeds for gated repos
   (use `auth_check`). The `hardware` test needs network and the 16 GB local copy (`pytest -m hardware tests/integration/test_e4b_weights.py`).

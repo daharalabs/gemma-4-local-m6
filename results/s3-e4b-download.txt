@@ -1,14 +1,21 @@
 [MEASURE] S3 #10: E4B weights downloaded and verified, 2026-12-14.
 Machine: Apple M6, 32 GB (reference machine). Repo: google/gemma-4-E4B-it, public, Apache-2.0
-(FACTS [C22]). Not committed: models/weights/ is git-ignored.
+(FACTS [C22]); a token is optional for it (this file does not record how the run authenticated).
+Hub revision read: 4ecc2ba63bcac23ba4a767fc87025b1450f84c9c (HEAD on 2026-12-14). Pin it with
+--revision to reproduce the byte count if the repo is updated later. Not committed: models/weights/
+is git-ignored.
 
 Reproduce (about 16 GB of disk; network; no token needed for this repo):
   python -m models.download --variant E4B
-  python -m models.download --variant E4B --verify
+  python -m models.download --variant E4B --verify --revision 4ecc2ba63bcac23ba4a767fc87025b1450f84c9c
   pytest -m hardware tests/integration/test_e4b_weights.py
 
-Output of the download (end of log):
-  Downloaded 16.0 GB (expected 16.0 GB, source: hub)      [7 files, 47 min 29 s wall clock]
+Output of the download (end of log, verbatim):
+  Fetching 7 files: 100%|##########| 7/7
+  Downloaded 16.0 GB (expected 16.0 GB, source: hub)
+
+Wall clock (observed by hand from the progress bar, not reproducible by the commands above):
+  47 min 29 s for the 7 files on this network on 2026-12-14. Not a benchmark.
 
 Output of --verify (exit 0):
   E4B: ok  local 16024781005 B, hub lists 16024781005 B
@@ -16,6 +23,6 @@ Output of --verify (exit 0):
 pytest -m hardware tests/integration/test_e4b_weights.py:
   1 passed
 
-Notes: the wall-clock time is this network on this day, not a benchmark. The byte counts are the
+Notes: the byte counts are the
 sum of the files matching ALLOW_PATTERNS (weights, configs, tokenizer, chat_template.jinja);
 verification checks each file's exact size against the hub's file list, not a hash.

@@ -16,7 +16,7 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S2 M6 retarget | #7 | Drift regression test for M4 / 273 / 24GB | done, PR #53 |
 | S3 Registry + download | #8 | Verify HF repo ids and license access | done, PR #59 |
 | S3 Registry + download | #9 | Downloader size check with mocked-hub tests | done, PR #60 |
-| S3 Registry + download | #10 | Download E4B weights | done, this PR |
+| S3 Registry + download | #10 | Download E4B weights | done, PR #63 |
 | S4 Runtime layer | #11 | Runtime base interface and fake runtime | todo |
 | S4 Runtime layer | #12 | MLX runtime with lazy import | todo |
 | S4 Runtime layer | #13 | llama.cpp runtime with stub-server tests | todo |
