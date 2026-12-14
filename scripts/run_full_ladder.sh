@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build every rung of one variant and benchmark each, end to end.
 #
-# Downloads the variant, builds full -> eight_bit -> four_bit for the chosen target,
+# Downloads the variant, builds full (bf16 / F16) -> eight_bit -> four_bit for the chosen target,
 # then runs the harness on each rung and writes one results.json per rung. Every number
 # it produces is measured on this machine; nothing is hardcoded.
 #
@@ -30,7 +30,7 @@ mkdir -p "$RESULTS_DIR"
 for RUNG in full eight_bit four_bit; do
   if [ "$TARGET" = "mlx" ]; then
     case "$RUNG" in
-      full)       DETAIL="mlx-fp16"; MODEL="$BUILD_DIR/${VARIANT}-mlx-fp16" ;;
+      full)       DETAIL="mlx-bf16"; MODEL="$BUILD_DIR/${VARIANT}-mlx-bf16" ;;
       eight_bit)  DETAIL="mlx-int8"; MODEL="$BUILD_DIR/${VARIANT}-mlx-int8" ;;
       four_bit)   DETAIL="mlx-int4"; MODEL="$BUILD_DIR/${VARIANT}-mlx-int4" ;;
     esac
@@ -45,8 +45,10 @@ for RUNG in full eight_bit four_bit; do
   fi
 
   if [ ! -e "$MODEL" ]; then
-    echo ">> skipping $RUNG: $MODEL not built (a large rung may not fit 32GB; that is expected)"
-    continue
+    # The ladder above stops with an error if a rung fails, so a missing rung is a bug in the
+    # names this script expects (they must match quantize.ladder.rung_path), not something to skip.
+    echo "!! $RUNG rung not found at $MODEL after the ladder ran" >&2
+    exit 1
   fi
 
   echo ">> benchmarking $VARIANT $RUNG ($DETAIL)"
@@ -56,7 +58,7 @@ for RUNG in full eight_bit four_bit; do
     --model "$MODEL" --variant "$VARIANT" --runtime "$RUNTIME" \
     --quant "$RUNG" --quant-detail "$DETAIL" \
     --iters "$ITERS" --max-tokens "$MAX_TOKENS" \
-    --out "$RESULTS_DIR/${VARIANT}-${DETAIL}.json" "${EXTRA[@]}"
+    --out "$RESULTS_DIR/${VARIANT}-${DETAIL}.json" ${EXTRA[@]+"${EXTRA[@]}"}
 done
 
 echo ">> done. Charts:  python -m analysis.plots '$RESULTS_DIR/${VARIANT}-*.json'"
