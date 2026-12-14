@@ -17,9 +17,9 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S3 Registry + download | #8 | Verify HF repo ids and license access | done, PR #59 |
 | S3 Registry + download | #9 | Downloader size check with mocked-hub tests | done, PR #60 |
 | S3 Registry + download | #10 | Download E4B weights | done, PR #63 |
-| S4 Runtime layer | #11 | Runtime base interface and fake runtime | todo |
-| S4 Runtime layer | #12 | MLX runtime with lazy import | todo |
-| S4 Runtime layer | #13 | llama.cpp runtime with stub-server tests | todo |
+| S4 Runtime layer | #11 | Runtime base interface and fake runtime | done, PR #66 |
+| S4 Runtime layer | #12 | MLX runtime with lazy import | done, PR #67 |
+| S4 Runtime layer | #13 | llama.cpp runtime with stub-server tests | done, PR #69 |
 | S5 Quantization ladder | #14 | E4B multimodal conversion spike and ADR | todo |
 | S5 Quantization ladder | #15 | MLX converter | todo |
 | S5 Quantization ladder | #16 | GGUF converter | todo |

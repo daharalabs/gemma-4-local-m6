@@ -48,6 +48,10 @@ not ship.
 | `value` | The measured value. |
 | `stdev` | Variance across iterations (for latency/throughput metrics). |
 | `n_iters` | How many iterations produced `value` and `stdev`. |
+
+`cold_start_s` is only present when the harness itself loaded the model (mlx-lm, or a spawned
+llama-server). A run attached to an already running llama-server has no `cold_start_s` run: the
+server was already warm, so there is nothing to measure. No schema change; no `NaN` is written.
 | `label` | Always `"MEASURE"` for a `runs[]` entry. Nothing here is fabricated or hardcoded. |
 | `raw_timings` | Optional per-token millisecond array, for auditing. |
 

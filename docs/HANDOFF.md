@@ -4,14 +4,14 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S3 complete; next: S4** (Runtime layer), first issue **#11** "Runtime base interface and fake runtime".
-Issues #11-#13 are S4; the full list is in `docs/ROADMAP.md`.
+**S4 complete; next: S5** (Quantization ladder), first issue **#14** "E4B multimodal conversion spike and ADR".
+Issues #14-#19 are S5; the full list is in `docs/ROADMAP.md`.
 
-Merged in S3: PR #59 (issue #8: `models/download.py` probes every registry id with `HfApi.auth_check`, `--check`,
-fallback ids, gated wrap; FACTS [C22]), PR #60 (issue #9: free-disk check from the hub's file sizes), PR #62 (issue
-#61, the code for #10: `verify_local` and `--verify`), and the PR that carries this file (issue #10: the real E4B
-download, evidence in `results/s3-e4b-download.txt`). Also merged this session: PR #55 (CLAUDE.md now says 170 GB/s is
-[PUBLISHED], FACTS [C21]) and PR #57 (the S3 plan).
+Merged in S4: PR #65 (the S4 plan, issue #64), PR #66 (issue #11: `harness/runtimes/fake.py` `FakeRuntime`,
+`load_runtime("fake")`, `bench --runtime fake`), PR #67 (issue #12: `MLXRuntime` tests with a fake `mlx_lm`, plus a
+`hardware` real-E4B smoke test), and the PR that carries this file (issues #13 and #68: llama.cpp runtime tests against a
+local stub server, the attached-server cold-start fix). Earlier: S3 merged PRs #55, #57, #59, #60, #62, #63 (registry
+checks, free-disk check, `verify_local`, the real E4B download).
 
 The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified against the hub's file list,
 git-ignored). Nothing else is downloaded: 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
@@ -19,13 +19,29 @@ git-ignored). Nothing else is downloaded: 12B, 26B-A4B and 31B are stretch goals
 Open for Sourav (design §10): machine price, currency and electricity rate for the cost verdict (blocks
 S7); where, if anywhere, the deck is published (needed at S11).
 
-What exists after S3: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; coverage floor 43 (measured 43.5%; both
-`fail_under` and `BASELINE_COVERAGE_FLOOR` are 43); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
-issues (#1-#44) plus #48 and the S3 extras (#54, #56, #61); the M6 reference machine everywhere, with M4 only as labelled
+What exists after S4: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 63 (measured 63.68%; both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 63); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68); the M6 reference machine everywhere, with M4 only as labelled
 historical comparison.
 
 ## Gotchas
+- **Runtime layer (S4).** `FakeRuntime` (`harness/runtimes/fake.py`) is deterministic with synthetic timings
+  (40, 10, 10, 10, 10 ms): test inputs, never evidence. `bench.main` refuses `--runtime fake` with any `--out` under
+  `results/` (casefolded; APFS is case-insensitive). The stub llama-server is `StubLlamaServer` in
+  `tests/integration/conftest.py`, exposed as the `stub_llama_server` fixture (conftest is the only import-free way to share
+  it: importlib mode, no `__init__.py`); S7's concurrency ramp should reuse it (`tokens`, `send_usage`, `chat_status`,
+  `.requests`). CI-safe MLX tests inject a fake `mlx_lm` through `sys.modules`.
+- **Attached llama-server has no cold start.** `bench._measure` now reads `runtime.cold_start_seconds` and omits the
+  `cold_start_s` run when it is `None` (documented in `results/SCHEMA.md`, no schema bump, no `NaN`). A measured `0.0` is kept.
+  `LlamaCppRuntime.close()` now clears `_proc` first, so it is idempotent and reaps a child after a kill.
+- **Local venv has the `mlx` extra** (`uv pip install -e '.[mlx]'`: mlx-lm 0.32.2, transformers 5.27.1; resolves with the
+  `huggingface_hub>=0.34` pin). CI still installs `.[dev]` only. The real MLX smoke test (`pytest -m hardware
+  tests/integration/test_mlx_runtime_real.py`) loaded the raw E4B checkpoint and generated 8 tokens
+  (a pass/fail check; no speed figure recorded); S5 #14 still has to decide how the quantized rungs are produced.
+- **Makefile variable is `GGUF`** (`make serve-gguf GGUF=<file.gguf>`); the runtime's error hint now says so.
+- **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary; `bench` full run with real runtimes (S6);
+  concurrency ramp against the stub with a real timing profile (S7); unknown `--runtime` names still fall through to MLX.
 - **CI regression tests assume exactly two workflows** (`ci.yml`, `secrets.yml`) and eight required checks. A new workflow
   (S11 deck, S12 book, S16 release) must update `tests/regression/test_ci_workflows.py`, and must not add required checks that
   can never report. CI installs `.[dev]` only: plot tests (S8, issue #29) need `.[analysis,dev]` in `ci.yml` first.
