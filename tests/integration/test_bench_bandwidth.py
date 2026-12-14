@@ -9,30 +9,11 @@ import pytest
 
 from harness import bench
 from harness.hardware import BandwidthUnknownError
-from harness.runtimes.base import GenerationResult
+from harness.runtimes.fake import FakeRuntime
 
 
 class _Stop(Exception):
     pass
-
-
-class FakeRuntime:
-    name = "fake"
-
-    def __init__(self) -> None:
-        self.closed = False
-
-    def version(self) -> str:
-        return "0.0"
-
-    def load(self, model_path: str, **kwargs) -> float:
-        return 0.1
-
-    def generate(self, prompt, max_tokens=8, temperature=0.0, **kw):
-        return GenerationResult("x", 1, 3, [10.0, 10.0, 10.0])
-
-    def close(self) -> None:
-        self.closed = True
 
 
 class _Sampler:

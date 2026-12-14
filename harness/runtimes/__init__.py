@@ -6,6 +6,7 @@ and cold start the same way regardless of which engine is underneath.
 
 - ``mlx_runtime.MLXRuntime``       Apple Silicon, via mlx-lm (the Mac reference path).
 - ``llamacpp_runtime.LlamaCppRuntime``  llama.cpp / GGUF, via a running llama-server.
+- ``fake.FakeRuntime``             deterministic, synthetic timings; for tests only.
 """
 
 from __future__ import annotations
@@ -27,4 +28,8 @@ def load_runtime(name: str, **kwargs) -> Runtime:
         from .llamacpp_runtime import LlamaCppRuntime
 
         return LlamaCppRuntime(**kwargs)
-    raise ValueError(f"unknown runtime {name!r}; expected 'mlx' or 'llamacpp'")
+    if key == "fake":
+        from .fake import FakeRuntime
+
+        return FakeRuntime(**kwargs)
+    raise ValueError(f"unknown runtime {name!r}; expected 'mlx', 'llamacpp' or 'fake'")
