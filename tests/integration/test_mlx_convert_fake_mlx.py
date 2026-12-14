@@ -62,3 +62,26 @@ def test_cli_full(fake_convert, tmp_path, capsys):
     assert mlx_convert.main(["--hf-path", "hf", "--full", "--out", out]) == 0
     assert fake_convert[0][1]["quantize"] is False
     assert "bf16" in capsys.readouterr().out
+
+
+def test_cli_rejects_unsupported_bits(fake_convert, tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        mlx_convert.main(["--hf-path", "hf", "--bits", "3", "--out", str(tmp_path / "o")])
+    assert fake_convert == []
+
+
+def test_cli_full_wins_over_bits(fake_convert, tmp_path):
+    mlx_convert.main(["--hf-path", "hf", "--full", "--bits", "8", "--out", str(tmp_path / "o")])
+    assert fake_convert[0][1]["quantize"] is False
+
+
+@pytest.mark.hardware
+def test_real_mlx_lm_accepts_the_keyword_arguments_we_pass():
+    """Local only: the fakes accept any kwargs, so pin the names against the installed mlx-lm."""
+    import importlib
+    import inspect
+
+    real = importlib.import_module("mlx_lm.convert").convert
+    params = inspect.signature(real).parameters
+    for name in ("mlx_path", "quantize", "q_bits", "q_group_size", "dtype"):
+        assert name in params, name
