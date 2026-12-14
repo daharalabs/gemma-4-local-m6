@@ -1,0 +1,61 @@
+[MEASURE] S5 #19: real E4B rungs built on this Mac with quantize.ladder, 2026-12-14.
+Machine: Apple M6, 32 GB (reference machine). Source: models/weights/E4B (google/gemma-4-E4B-it, BF16,
+15992595884 B). All rungs are text-only (docs/adr/0001-e4b-conversion.md). Rungs are git-ignored
+under models/build/; this file is the evidence. Sizes are bytes (a directory is the sum of its files),
+divided by 1e9 for GB. Raw tool logs are not committed. No speed figures are recorded here.
+Basis note: the MLX sizes here are whole directories (weights plus tokenizer, config and index files,
+about 32 MB). The weight files alone are byte-identical to the spike's (4198925877, 7930152848 and
+14926113889 B), so 4.20 GB (spike, weights only) and 4.23 GB (here, directory) are the same build.
+
+Tool versions: mlx 0.32.5, mlx-lm 0.32.2; Homebrew llama.cpp 1.1.1 build 12977 (llama-quantize,
+llama-server); convert script from llama.cpp commit 1579b02545274244eb159d204218d8dfab37baf0 in
+tools/llama.cpp, run by tools/venv-gguf (transformers 5.27.1, torch 2.11.0, gguf-py from that commit).
+One-time setup of tools/ is in results/s5-spike-evidence.txt (sparse fetch and converter venv).
+
+Prerequisites: the E4B weights at models/weights/E4B (python -m models.download --variant E4B), the mlx
+extra in the venv (uv pip install -e '.[mlx]'), and tools/ set up as in results/s5-spike-evidence.txt.
+Disk: the six outputs total 55.5 GB (sum of the measured sizes below). The ladder checks free disk per
+command against its derived estimate times 1.2 (33.6 GB for either target), so starting with only 56 GB
+free, the second command would refuse after the first: allow about 61 GB free at the start, or pass
+--disk-margin 1.05 to the second command, or build one target at a time. The source weights (16 GB) and the
+converter venv (about 0.6 GB) are on top of that.
+Reproduce:
+  python -m quantize.ladder --variant E4B --target mlx --rungs all
+  LLAMA_CPP_DIR=tools/llama.cpp LLAMA_CONVERT_PYTHON=tools/venv-gguf/bin/python \
+    python -m quantize.ladder --variant E4B --target gguf --rungs all
+
+Measured sizes, next to the [DERIVED] nominal figure (8.0 B parameters x registry bytes per parameter;
+a floor only for the 4-bit rungs):
+  rung       MLX dir            bytes        GB     GGUF file          bytes        GB     derived
+  full       E4B-mlx-bf16   14958366287   14.96     E4B-F16.gguf    15053091616   15.05    16.0
+  eight_bit  E4B-mlx-int8    7962475362    7.96     E4B-Q8_0.gguf    8003711776    8.00     8.0
+  four_bit   E4B-mlx-int4    4231228066    4.23     E4B-Q4_K_M.gguf  5331569440    5.33     4.0
+Reading, against the derived figures:
+  - full: about 1 GB under 16.0 (MLX bf16 -1.04 GB, F16 -0.95 GB). The source is 15.99 GB and the bf16
+    weight files are 14.93 GB, so the gap is consistent with the vision and audio towers not being in the
+    files (ADR 0001 recorded the tower absence by tensor count on the INT4 output only; for the other rungs
+    it is inferred from sizes, not re-counted here).
+  - 8-bit: MLX int8 is 0.5% under 8.0 and Q8_0 is 3.7 MB over 8.0. The towers do not explain this one:
+    the language-model part is about 7.46 B parameters, and the quantization scales and biases (about 8.5
+    bits per weight) bring it back up to about 8 GB.
+  - 4-bit: above 4.0: MLX int4 by 5.8% (4.23 GB) and Q4_K_M by 33% (5.33 GB; llama-quantize reports 5.66 bits
+    per weight for Q4_K_M and 8.50 for Q8_0). The derived figures are floors for 4-bit rungs, not ceilings
+    (ADR 0001).
+
+Ladder log lines (disk estimate printed by the ladder, derived): first MLX run "free 58.5 GB, estimate for 3
+rung(s) incl. margin 33.6 GB"; MLX re-run "free 27.5 GB, estimate for 2 rung(s) incl. margin 14.4 GB"; GGUF run
+"free 75.6 GB, estimate for 3 rung(s) incl. margin 33.6 GB". Free disk went up between the last two runs because
+swap and other jobs on this shared machine released a large amount of disk in between, not because of the ladder.
+
+Events worth knowing:
+  - The first MLX run built the bf16 rung, then the INT8 conversion failed with a Metal GPU timeout
+    ("[METAL] Command buffer execution failed: Caused GPU Timeout Error"). The machine was shared with
+    other heavy jobs and swap had filled much of the disk. The ladder reported the failure with the finished
+    rung, removed the partial, and a re-run (which skips the finished bf16 rung) built INT8 and INT4.
+  - The real convert script accepted an --outfile ending in .partial and the atomic rename worked.
+
+Load check, pass/fail only (prompt "Reply with the single word: hello.", temperature 0, max 16 tokens):
+  MLX, through MLXRuntime().load(<dir>) and generate():   bf16 'hello.' (3 tokens), int8 'hello.' (3), int4 'hello.' (3)
+  GGUF, llama-server -m <file> --host 127.0.0.1 --port 8099 -c 1024 -ngl -1, POST /v1/chat/completions:
+    F16 'hello.' (3 tokens), Q8_0 'hello.' (3), Q4_K_M 'hello' (2); /health returned {"status":"ok"} for each.
+All six rungs load and answer.
