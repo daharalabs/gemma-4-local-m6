@@ -62,8 +62,13 @@ def test_expected_bytes_falls_back_when_no_file_matches():
     assert dl.expected_download_bytes("x/p", estimate_bytes=9, api=api) == (9, "bf16-estimate")
 
 
-def _usage(free):
-    return lambda path: SimpleNamespace(total=free * 10, used=0, free=free)
+def _usage(free, seen=None):
+    def usage(path):
+        if seen is not None:
+            seen.append(path)
+        return SimpleNamespace(total=free * 10, used=0, free=free)
+
+    return usage
 
 
 def test_ensure_free_space_refuses_when_free_equals_needed():
@@ -98,3 +103,28 @@ def test_dir_size_bytes_includes_incomplete_cache_files(tmp_path):
     cache.mkdir(parents=True)
     (cache / "a.incomplete").write_bytes(b"y" * 5)
     assert dl.dir_size_bytes(str(tmp_path)) == 15
+
+
+def test_ensure_free_space_measures_the_target_path():
+    seen = []
+    dl.ensure_free_space(10, "/some/target", disk_usage=_usage(10**9, seen))
+    assert seen == ["/some/target"]
+
+
+def test_insufficient_disk_message_names_target_and_resume():
+    msg = str(dl.InsufficientDiskError(3_200_000_000, 1_000_000_000, "/w/E4B", 12_800_000_000))
+    assert "/w/E4B" in msg and "12.8 GB is already" in msg
+
+
+def test_dir_size_can_skip_cache_metadata(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"x" * 10)
+    cache = tmp_path / ".cache" / "huggingface" / "download"
+    cache.mkdir(parents=True)
+    (cache / "a.metadata").write_bytes(b"m" * 100)
+    assert dl.dir_size_bytes(str(tmp_path)) == 110
+    assert dl.dir_size_bytes(str(tmp_path), include_cache=False) == 10
+
+
+def test_expected_bytes_tolerates_missing_siblings_list():
+    api = HubApi(None)
+    assert dl.expected_download_bytes("x/p", estimate_bytes=5, api=api) == (5, "bf16-estimate")

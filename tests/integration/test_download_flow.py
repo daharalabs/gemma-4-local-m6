@@ -14,11 +14,14 @@ pytestmark = pytest.mark.integration
 class HubApi:
     def __init__(self, siblings):
         self.siblings = siblings
+        self.info_kwargs = {}
 
     def auth_check(self, repo_id, token=None):
         return None
 
     def model_info(self, repo_id, token=None, **kw):
+        if kw.get("files_metadata"):
+            self.info_kwargs = {"token": token, **kw}
         return SimpleNamespace(gated=False, tags=["license:apache-2.0"], siblings=self.siblings)
 
 
@@ -115,3 +118,60 @@ def test_resume_counts_bytes_already_in_target(one_variant, tmp_path):
     with pytest.raises(dl.InsufficientDiskError):
         dl.download("E4B", model_dir=str(tmp_path), api=api,
                     downloader=lambda **kw: calls.append(kw), disk_usage=_tiny_free(109))
+
+
+def test_short_pull_with_estimate_source_warns_below_half(one_variant, tmp_path, capsys):
+    one_variant["params_total_b"] = 0.001  # BF16 estimate: 2,000,000 bytes
+    api = HubApi([_sib("model.safetensors", None)])
+
+    def fake(**kw):
+        (tmp_path / "E4B").mkdir(exist_ok=True)
+        (tmp_path / "E4B" / "model.safetensors").write_bytes(b"0" * 500_000)  # < half
+        return kw["local_dir"]
+
+    dl.download("E4B", model_dir=str(tmp_path), api=api, downloader=fake,
+                disk_usage=_tiny_free(10**9))
+    assert "BF16 estimate" in capsys.readouterr().err
+
+
+def test_estimate_is_two_bytes_per_param_and_refuses_on_low_disk(one_variant, tmp_path):
+    one_variant["params_total_b"] = 0.001  # 2,000,000 bytes at BF16; +10% = 2,200,000
+    api = HubApi([_sib("model.safetensors", None)])
+    with pytest.raises(dl.InsufficientDiskError) as ei:
+        dl.download("E4B", model_dir=str(tmp_path), api=api, downloader=lambda **kw: None,
+                    disk_usage=_tiny_free(1))
+    assert ei.value.needed == 2_200_000
+
+
+def test_revision_and_token_reach_the_hub_size_call(one_variant, tmp_path):
+    api = HubApi([_sib("model.safetensors", 10)])
+    dl.download("E4B", model_dir=str(tmp_path), revision="abc", api=api,
+                downloader=lambda **kw: kw["local_dir"], disk_usage=_tiny_free(10**9))
+    assert api.info_kwargs["revision"] == "abc" and api.info_kwargs["token"] == "t"
+
+
+def test_disk_check_measures_the_model_target_dir(one_variant, tmp_path):
+    seen = []
+
+    def usage(path):
+        seen.append(path)
+        return SimpleNamespace(total=10**9, used=0, free=10**9)
+
+    dl.download("E4B", model_dir=str(tmp_path), api=HubApi([_sib("model.safetensors", 10)]),
+                downloader=lambda **kw: kw["local_dir"], disk_usage=usage)
+    assert seen == [str(tmp_path / "E4B")]
+
+
+def test_cache_metadata_does_not_mask_a_missing_small_file(one_variant, tmp_path, capsys):
+    api = HubApi([_sib("model.safetensors", 1000), _sib("processor_config.json", 100)])
+
+    def fake(**kw):
+        d = tmp_path / "E4B"
+        (d / ".cache" / "huggingface" / "download").mkdir(parents=True)
+        (d / "model.safetensors").write_bytes(b"0" * 1000)
+        (d / ".cache" / "huggingface" / "download" / "m.metadata").write_bytes(b"m" * 500)
+        return kw["local_dir"]  # processor_config.json is missing
+
+    dl.download("E4B", model_dir=str(tmp_path), api=api, downloader=fake,
+                disk_usage=_tiny_free(10**9))
+    assert "incomplete" in capsys.readouterr().err

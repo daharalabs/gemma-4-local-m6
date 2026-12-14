@@ -1,7 +1,8 @@
 """Pull a Gemma 4 variant from Hugging Face and sanity-check its size.
 
 Reads the variant from ``registry.yaml``, downloads it into ``MODEL_DIR``, and checks
-the downloaded size against the expected weight memory from the parameter count.
+the downloaded size against the hub's own file sizes (BF16 from the parameter count only
+as a fallback when the hub lists no sizes) and refuses to start when free disk is too small.
 
 Auth: ``huggingface_hub`` uses ``HF_TOKEN`` from the process environment, else the login
 cached by ``hf auth login``. Nothing here reads ``.env`` and no token is stored in the repo.
@@ -47,11 +48,14 @@ class RepoUnavailableError(RuntimeError):
 class InsufficientDiskError(RuntimeError):
     """Free disk is below what the download needs (with margin)."""
 
-    def __init__(self, needed: int, free: int):
+    def __init__(self, needed: int, free: int, target: str = "", already: int = 0):
         self.needed, self.free = needed, free
+        where = f" on the volume of {target}" if target else ""
+        resumed = f" ({already / 1e9:.1f} GB is already in the target)" if already else ""
         super().__init__(
-            f"not enough free disk: {needed / 1e9:.1f} GB needed (including a 10% margin), "
-            f"{free / 1e9:.1f} GB free. Free some space or point --model-dir at a bigger disk."
+            f"not enough free disk{where}: {needed / 1e9:.1f} GB still needed (including a "
+            f"safety margin){resumed}, {free / 1e9:.1f} GB free. Free some space or point "
+            "--model-dir at a bigger disk."
         )
 
 
@@ -134,20 +138,19 @@ def expected_full_gb(params_billions: float) -> float:
     return params_billions * 2.0
 
 
-def dir_size_bytes(path: str) -> int:
-    """Bytes under ``path``, including ``.cache/huggingface/download/*.incomplete`` partials
-    (a resumed pull does not fetch those bytes again, so they count as already downloaded)."""
+def dir_size_bytes(path: str, include_cache: bool = True) -> int:
+    """Bytes under ``path``. With ``include_cache`` the ``.cache/huggingface/download/*.incomplete``
+    partials count (a resumed pull does not fetch those bytes again, so they are already
+    downloaded). Without it the top-level ``.cache`` (hub metadata, not payload) is skipped."""
     total = 0
-    for root, _dirs, files in os.walk(path):
+    for root, dirs, files in os.walk(path):
+        if not include_cache and root == path:
+            dirs[:] = [d for d in dirs if d != ".cache"]
         for name in files:
             fp = os.path.join(root, name)
             if os.path.exists(fp):
                 total += os.path.getsize(fp)
     return total
-
-
-def dir_size_gb(path: str) -> float:
-    return dir_size_bytes(path) / 1_000_000_000
 
 
 def expected_download_bytes(
@@ -183,7 +186,7 @@ def ensure_free_space(
     free = (disk_usage or shutil.disk_usage)(target).free
     needed = int(max(expected_bytes - already_bytes, 0) * (1 + margin))
     if free < needed:
-        raise InsufficientDiskError(needed, free)
+        raise InsufficientDiskError(needed, free, target, already_bytes)
 
 
 def download(
@@ -219,8 +222,8 @@ def download(
     want, source = expected_download_bytes(
         repo_id, want_est, api=api, token=token, revision=revision
     )
-    ensure_free_space(want, target, dir_size_bytes(target), disk_usage=disk_usage)
     print(f"Expected download {want / 1e9:.1f} GB (size source: {source})")
+    ensure_free_space(want, target, dir_size_bytes(target), disk_usage=disk_usage)
 
     print(f"Downloading {repo_id} -> {target}")
     try:
@@ -236,7 +239,7 @@ def download(
             f"{variant}: gated: accept the license at {_license_url(repo_id)} and retry"
         ) from e
 
-    got = dir_size_bytes(local)
+    got = dir_size_bytes(local, include_cache=False)
     print(f"Downloaded {got / 1e9:.1f} GB (expected {want / 1e9:.1f} GB, source: {source})")
     short = got < want if source == "hub" else got < 0.5 * want
     if short:
