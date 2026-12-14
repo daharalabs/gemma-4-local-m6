@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_fp8_is_a_note_not_a_converter():
-    assert (ROOT / "quantize" / "fp8_note.md").is_file()
-    assert not (ROOT / "quantize" / "fp8_convert.py").exists()
-    assert "fp8_convert.py" in (ROOT / "quantize" / "fp8_note.md").read_text()
+    note = ROOT / "quantize" / "fp8_note.md"
+    assert note.is_file()
+    assert "fp8_convert.py" in note.read_text(encoding="utf-8")
+    code = [p for p in ROOT.glob("quantize/**/*.py") if "fp8" in p.name.lower()]
+    assert code == [], f"FP8 must stay a note, found converter code: {code}"

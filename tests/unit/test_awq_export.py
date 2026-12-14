@@ -29,13 +29,14 @@ def fakes(monkeypatch):
 
     class Tok:
         def save_pretrained(self, path):
-            log.append(("tok_save", path))
+            log.append(("tok_save", path, self))
 
     class AutoTokenizer:
         @staticmethod
         def from_pretrained(path, **kw):
-            log.append(("tok_from_pretrained", path, kw))
-            return Tok()
+            tok = Tok()
+            log.append(("tok_from_pretrained", path, kw, tok))
+            return tok
 
     awq = types.ModuleType("awq")
     awq.AutoAWQForCausalLM = AutoAWQForCausalLM
@@ -56,6 +57,17 @@ def test_export_quantizes_4bit_awq_and_saves_model_and_tokenizer(fakes):
     assert fakes[1][2] == {"trust_remote_code": True}
     assert fakes[2][2] == {"zero_point": True, "q_group_size": 64, "w_bit": 4, "version": "GEMM"}
     assert fakes[3][1] == "out" and fakes[4][1] == "out"
+
+
+def test_cli_default_group_size_is_128(fakes):
+    assert awq_export.main(["--hf-path", "hf", "--out", "o"]) == 0
+    assert fakes[2][2]["q_group_size"] == 128
+
+
+def test_the_loaded_tokenizer_is_the_one_quantized_and_saved(fakes):
+    awq_export.export("hf", "out")
+    assert fakes[2][1] is fakes[1][3]  # quantize() gets the tokenizer from_pretrained returned
+    assert fakes[4][2] is fakes[1][3]  # and that same object is saved
 
 
 def test_default_group_size_is_128(fakes):
