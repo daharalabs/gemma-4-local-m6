@@ -199,3 +199,21 @@ def test_the_terminal_table_warns_about_a_sampler_error_and_shows_null_rss_as_a_
     text = report.human_table()
     assert "peak RSS - (unreadable)" in text and "None" not in text.split("observed memory")[1]
     assert "WARNING: memory sampling stopped early (RuntimeError: probe broke)" in text
+
+
+def test_only_non_finite_values_are_labelled_as_such(tmp_path):
+    from harness.report import NonFiniteError
+
+    report = Report(env=_complete_env())
+    report.add_run(_sample_run())
+    loop: dict = {}
+    loop["self"] = loop
+    report.derived["loop"] = loop
+    with pytest.raises(ValueError, match="Circular") as err:
+        report.write(str(tmp_path / "r.json"))
+    assert not isinstance(err.value, NonFiniteError)  # not mislabelled as NaN/inf
+    bad = Report(env=_complete_env())
+    bad.add_run(_sample_run())
+    bad.derived["x"] = float("nan")
+    with pytest.raises(NonFiniteError):
+        bad.write(str(tmp_path / "r.json"))

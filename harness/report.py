@@ -20,6 +20,10 @@ from datetime import UTC, datetime
 from .hardware import Runner, detect_hardware, sysctl
 
 
+class NonFiniteError(ValueError):
+    """A report contains NaN or infinity: such a run has no measurement and is not written."""
+
+
 class IncompleteEnvelopeError(RuntimeError):
     """Raised when a run is missing a required reproducibility field."""
 
@@ -168,10 +172,13 @@ class Report:
             # half-written file behind.
             text = json.dumps(self.to_dict(), indent=2, allow_nan=False)
         except ValueError as exc:
-            raise ValueError(
+            if "Out of range float" not in str(exc):
+                raise
+            raise NonFiniteError(
                 f"refusing to write results: a value is NaN or infinite ({exc}). "
                 "A run that produced no tokens has no measurement."
             ) from exc
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)  # only once it will be written
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
         try:
             with os.fdopen(fd, "w") as f:

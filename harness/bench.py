@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import statistics
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,7 +36,7 @@ from .hardware import BandwidthUnknownError, resolve_bandwidth, sysctl
 from .memory import MemorySampler, memory_limit, metal_read, metal_reset
 from .power import PowerSampler
 from .references import BYTES_PER_PARAM
-from .report import Env, Report, Run, capture_env
+from .report import Env, NonFiniteError, Report, Run, capture_env
 from .roofline import kv_cache_bytes, roofline, weight_memory_gb
 from .runtimes import load_runtime
 
@@ -391,9 +392,12 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
         )
 
     report = run_bench(args, runner)
+    try:
+        report.write(args.out)  # raises if the envelope is incomplete
+    except NonFiniteError as exc:  # a run with no measurement is neither shown nor written
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(report.human_table())
-    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    report.write(args.out)  # raises if the envelope is incomplete
     print(f"\nwrote {args.out}")
     return 0
 

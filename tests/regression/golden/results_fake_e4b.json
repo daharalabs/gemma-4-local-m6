@@ -1,0 +1,173 @@
+{
+  "derived": {
+    "roofline": {
+      "basis": "weights only (config.json dims unavailable; KV cache not included)",
+      "bytes_read_per_token": 4000000000,
+      "label": "DERIVED (ceiling, not observed)",
+      "memory_bandwidth_gb_s": 170,
+      "ms_per_token_floor": 23.529,
+      "tokens_per_sec_ceiling": 42.5
+    },
+    "weight_memory_gb": 4.0
+  },
+  "env": {
+    "chip": "Apple M6",
+    "memory_bandwidth_gb_s": 170,
+    "os": "<volatile>",
+    "power_source": null,
+    "python": "<volatile>",
+    "runtime": "fake",
+    "runtime_version": "fake-1.0",
+    "unified_memory_gb": 32
+  },
+  "labels": {
+    "derived": [
+      "everything in derived[] is arithmetic on a published or measured value; a ceiling or an estimate, not an observation"
+    ],
+    "measure": [
+      "every field in runs[] and observed{} was measured on this machine by this harness"
+    ],
+    "published": [
+      "quality benchmark scores are from the model card, cited in FACTS.md \u00a73"
+    ]
+  },
+  "observed": {
+    "label": "MEASURE",
+    "memory": {
+      "compressor_segments_end": "<volatile>",
+      "compressor_segments_start": "<volatile>",
+      "headroom_basis": "memory-total",
+      "headroom_gb": "<volatile>",
+      "limit_gb": 34.36,
+      "limit_source": "detected",
+      "memory_total_gb": 34.36,
+      "memorystatus_level_end": "<volatile>",
+      "memorystatus_level_start": "<volatile>",
+      "metal_peak_gb": null,
+      "metal_recommended_working_set_gb": null,
+      "over_limit": "<volatile>",
+      "peak_rss_gb": "<volatile>",
+      "pressure_peak": "<volatile>",
+      "pressure_start": "<volatile>",
+      "rss_scope": "process-tree",
+      "sampler_error": "<volatile>",
+      "spilled": "<volatile>",
+      "swap_increase_gb": "<volatile>",
+      "swap_min_gb": "<volatile>",
+      "swap_peak_gb": "<volatile>",
+      "swap_start_gb": "<volatile>",
+      "swap_tolerance_gb": 0.1
+    }
+  },
+  "protocol": {
+    "context_len": 4096,
+    "generated_tokens": [
+      5,
+      5,
+      5
+    ],
+    "iters": 3,
+    "max_tokens": 5,
+    "prompt_sha256": "514caa9a2a2e8c79d3f2c62b214a025c21e97613c474582e584c121e8895afc9",
+    "tpot_drop_leading_tokens": 1,
+    "warmup_generations": 1,
+    "warmup_max_tokens": 5
+  },
+  "runs": [
+    {
+      "context_len": 4096,
+      "iterations": [
+        10.0,
+        10.0,
+        10.0
+      ],
+      "label": "MEASURE",
+      "metric": "tpot_ms",
+      "model": "E4B",
+      "n_iters": 3,
+      "quant": "four_bit",
+      "quant_detail": "fake-detail",
+      "raw_timings": [
+        40.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0
+      ],
+      "repo_id": "google/gemma-4-E4B-it",
+      "runtime": "fake",
+      "stdev": 0.0,
+      "value": 10.0
+    },
+    {
+      "context_len": 4096,
+      "iterations": [
+        40.0,
+        40.0,
+        40.0
+      ],
+      "label": "MEASURE",
+      "metric": "ttft_ms",
+      "model": "E4B",
+      "n_iters": 3,
+      "quant": "four_bit",
+      "quant_detail": "fake-detail",
+      "raw_timings": null,
+      "repo_id": "google/gemma-4-E4B-it",
+      "runtime": "fake",
+      "stdev": 0.0,
+      "value": 40.0
+    },
+    {
+      "context_len": 4096,
+      "iterations": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "label": "MEASURE",
+      "metric": "tokens_per_sec",
+      "model": "E4B",
+      "n_iters": 3,
+      "quant": "four_bit",
+      "quant_detail": "fake-detail",
+      "raw_timings": null,
+      "repo_id": "google/gemma-4-E4B-it",
+      "runtime": "fake",
+      "stdev": 0.0,
+      "value": 100.0
+    },
+    {
+      "context_len": 4096,
+      "iterations": null,
+      "label": "MEASURE",
+      "metric": "cold_start_s",
+      "model": "E4B",
+      "n_iters": 1,
+      "quant": "four_bit",
+      "quant_detail": "fake-detail",
+      "raw_timings": null,
+      "repo_id": "google/gemma-4-E4B-it",
+      "runtime": "fake",
+      "stdev": null,
+      "value": "<volatile>"
+    },
+    {
+      "context_len": 4096,
+      "iterations": null,
+      "label": "MEASURE",
+      "metric": "peak_rss_gb",
+      "model": "E4B",
+      "n_iters": 1,
+      "quant": "four_bit",
+      "quant_detail": "fake-detail",
+      "raw_timings": null,
+      "repo_id": "google/gemma-4-E4B-it",
+      "runtime": "fake",
+      "stdev": null,
+      "value": "<volatile>"
+    }
+  ],
+  "schema_version": "1.2",
+  "written_at": "<volatile>"
+}
