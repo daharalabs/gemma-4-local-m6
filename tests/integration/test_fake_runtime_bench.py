@@ -123,3 +123,42 @@ def test_main_writes_a_fake_run_outside_results(patched, tmp_path):
          "--iters", "2", "--max-tokens", "5", "--out", str(out)]
     )
     assert rc == 0 and out.is_file()
+
+
+def _cold_start_runs(report):
+    return [r for r in report.runs if r.metric == "cold_start_s"]
+
+
+def test_attached_llama_server_records_no_cold_start(patched, stub_llama_server, monkeypatch):
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    # CI has no llama-server binary; never shell out to it from this test.
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    report = bench.run_bench(_args(runtime="llamacpp", llama_server_url=stub.url))
+    assert _cold_start_runs(report) == []  # the health-check time is not a cold start
+    assert "tpot_ms" in {r.metric for r in report.runs}
+
+
+def test_a_measured_cold_start_is_recorded(patched):
+    report = bench.run_bench(_args())
+    [run] = _cold_start_runs(report)
+    assert run.value >= 0 and run.label == "MEASURE"
+
+
+def test_a_measured_zero_cold_start_is_kept(patched, monkeypatch):
+    real = bench.load_runtime
+
+    def zero(name, **kw):
+        rt = real(name, **kw)
+        def load(path, **k):
+            rt._cold_start_s, rt._loaded = 0.0, True
+            return 0.0
+
+        rt.load = load
+        return rt
+
+    monkeypatch.setattr(bench, "load_runtime", zero)
+    [run] = _cold_start_runs(bench.run_bench(_args()))
+    assert run.value == 0.0

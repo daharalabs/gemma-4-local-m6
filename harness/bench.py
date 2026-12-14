@@ -121,8 +121,11 @@ def run_bench(args: argparse.Namespace) -> Report:
 
 
 def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> Report:
-    # Cold start: loading weights off disk into (unified) memory, timed once.
-    cold_start_s = runtime.load(args.model)
+    # Cold start: loading weights off disk into (unified) memory, timed once. Read the
+    # property, not load()'s return value: attaching to a running server measures nothing
+    # (None), and a health-check time must not be reported as a cold start.
+    runtime.load(args.model)
+    cold_start_s = runtime.cold_start_seconds
 
     # Warm the pipeline once (not recorded), then measure `iters` generations.
     runtime.generate("Warm up.", max_tokens=8, temperature=0.0)
@@ -174,11 +177,10 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> 
                        stdev=round(ttft.stdev, 3), n_iters=ttft.n))
     report.add_run(Run(**common, metric="tokens_per_sec", value=round(tps.mean, 3),
                        stdev=round(tps.stdev, 3), n_iters=tps.n))
-    report.add_run(
-        Run(
-            **common, metric="cold_start_s", value=round(cold_start_s or float("nan"), 3), n_iters=1
+    if cold_start_s is not None:  # a measured 0.0 is kept; only "not measured" is omitted
+        report.add_run(
+            Run(**common, metric="cold_start_s", value=round(cold_start_s, 3), n_iters=1)
         )
-    )
     report.add_run(Run(**common, metric="peak_rss_gb", value=mem_reading.peak_rss_gb, n_iters=1))
 
     # Optional concurrency ramp (meaningful against the batching server path).

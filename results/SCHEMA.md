@@ -51,6 +51,10 @@ not ship.
 | `label` | Always `"MEASURE"` for a `runs[]` entry. Nothing here is fabricated or hardcoded. |
 | `raw_timings` | Optional per-token millisecond array, for auditing. |
 
+`cold_start_s` is only present when the harness itself loaded the model (mlx-lm, or a spawned
+llama-server). A run attached to an already running llama-server has no `cold_start_s` run: the
+server was already warm, so there is nothing to measure. No schema change; no `NaN` is written.
+
 ## `derived` — computed, not measured
 
 | Field | Label | Meaning |

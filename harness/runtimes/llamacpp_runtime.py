@@ -79,7 +79,7 @@ class LlamaCppRuntime(Runtime):
                 if "version" in line.lower():
                     return line.strip()
             return blob.strip().splitlines()[0] if blob.strip() else "unknown"
-        except Exception:  # pragma: no cover - binary not installed
+        except Exception:  # binary not installed or not runnable
             return "unknown"
 
     def _health_ok(self) -> bool:
@@ -96,7 +96,7 @@ class LlamaCppRuntime(Runtime):
             if not self._health_ok():
                 raise RuntimeError(
                     f"no llama-server at {self.server_url}. Start one "
-                    f"(make serve-gguf MODEL=<file.gguf>) or pass spawn=True."
+                    f"(make serve-gguf GGUF=<file.gguf>) or pass spawn=True."
                 )
             return
 
@@ -186,9 +186,11 @@ class LlamaCppRuntime(Runtime):
         )
 
     def close(self) -> None:
-        if self._proc is not None and self._proc.poll() is None:
-            self._proc.terminate()
+        proc, self._proc = self._proc, None  # clear first: close() is idempotent
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
             try:
-                self._proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:  # pragma: no cover
-                self._proc.kill()
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
