@@ -1,0 +1,78 @@
+"""Every committed results/m6-32gb/*.json is a real, complete, protocol-conforming measurement.
+
+This is the gate for design §9 / issue #23: a real E4B INT4 file that validates, and a repeat
+that lands within the first file's own stdev. If the repeat misses, this test blocks the merge
+on purpose and the numbers go to Sourav; nothing is edited to make it pass.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from harness.compare import within_stdev
+from harness.report import Env
+from harness.report import Report as _Report
+
+ROOT = Path(__file__).resolve().parents[2]
+DIR = ROOT / "results" / "m6-32gb"
+FILES = sorted(DIR.glob("*.json"))
+CANONICAL = DIR / "E4B-mlx-int4.json"
+REPEAT = DIR / "E4B-mlx-int4-repeat.json"
+
+
+def _all_numbers(node):
+    if isinstance(node, bool):
+        return
+    if isinstance(node, (int, float)):
+        yield node
+    elif isinstance(node, dict):
+        for v in node.values():
+            yield from _all_numbers(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _all_numbers(v)
+
+
+def test_the_first_real_int4_result_and_its_repeat_are_committed():
+    assert CANONICAL.is_file() and REPEAT.is_file()
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_a_committed_file_is_a_real_valid_measurement(path):
+    data = json.loads(path.read_text())
+    assert data["schema_version"] == _Report.__dataclass_fields__["schema_version"].default
+    env = Env(**data["env"])
+    env.validate(require_bandwidth=True)
+    assert env.runtime != "fake" and env.runtime_version not in ("", "unknown", "fake-1.0")
+    assert all(r["label"] == "MEASURE" and r["runtime"] != "fake" for r in data["runs"])
+    assert all(math.isfinite(n) for n in _all_numbers(data))
+    assert data["observed"]["label"] == "MEASURE"
+    assert "memory" in data["observed"] and "conditions" in data["observed"]
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_a_committed_file_followed_the_protocol(path):
+    data = json.loads(path.read_text())
+    proto = data["protocol"]
+    assert (proto["max_tokens"], proto["iters"], proto["warmup_generations"]) == (128, 5, 1)
+    assert proto["context_len"] == 4096
+    assert proto["generated_tokens"] == [128] * 5, "a run that stopped early is not the protocol"
+    tpot = next(r for r in data["runs"] if r["metric"] == "tpot_ms")
+    assert tpot["n_iters"] == 5 and len(tpot["iterations"]) == 5
+    assert len(proto["prompt_sha256"]) == 64
+
+
+@pytest.mark.parametrize("path", [p for p in FILES if "mlx" in p.name], ids=lambda p: p.name)
+def test_an_mlx_file_has_a_metal_reading(path):
+    mem = json.loads(path.read_text())["observed"]["memory"]
+    assert mem["metal_peak_gb"] is not None and mem["rss_scope"] == "process-tree"
+
+
+def test_the_repeat_lands_within_the_first_files_own_stdev():
+    first, second = (json.loads(p.read_text()) for p in (CANONICAL, REPEAT))
+    for metric in ("tpot_ms", "tokens_per_sec"):
+        assert within_stdev(first, second, metric), metric

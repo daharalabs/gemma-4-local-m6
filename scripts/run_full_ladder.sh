@@ -13,9 +13,11 @@ set -euo pipefail
 VARIANT="${1:-${VARIANT:-E4B}}"
 TARGET="${2:-${TARGET:-mlx}}"
 BUILD_DIR="${BUILD_DIR:-./models/build}"
-RESULTS_DIR="${RESULTS_DIR:-./results}"
+RESULTS_DIR="${RESULTS_DIR:-./results/m6-32gb}"
 ITERS="${ITERS:-5}"
 MAX_TOKENS="${MAX_TOKENS:-128}"
+COOLDOWN_S="${COOLDOWN_S:-60}"  # design §9: 60 s between rungs
+FIRST_RUNG=1
 
 echo ">> variant=$VARIANT target=$TARGET"
 
@@ -30,9 +32,9 @@ mkdir -p "$RESULTS_DIR"
 for RUNG in full eight_bit four_bit; do
   if [ "$TARGET" = "mlx" ]; then
     case "$RUNG" in
-      full)       DETAIL="mlx-bf16"; MODEL="$BUILD_DIR/${VARIANT}-mlx-bf16" ;;
-      eight_bit)  DETAIL="mlx-int8"; MODEL="$BUILD_DIR/${VARIANT}-mlx-int8" ;;
-      four_bit)   DETAIL="mlx-int4"; MODEL="$BUILD_DIR/${VARIANT}-mlx-int4" ;;
+      full)       DETAIL="bf16"; MODEL="$BUILD_DIR/${VARIANT}-mlx-bf16" ;;
+      eight_bit)  DETAIL="int8"; MODEL="$BUILD_DIR/${VARIANT}-mlx-int8" ;;
+      four_bit)   DETAIL="int4"; MODEL="$BUILD_DIR/${VARIANT}-mlx-int4" ;;
     esac
     RUNTIME=mlx
   else
@@ -51,14 +53,19 @@ for RUNG in full eight_bit four_bit; do
     exit 1
   fi
 
+  if [ "$FIRST_RUNG" = "0" ]; then
+    echo ">> cooling down ${COOLDOWN_S}s before the next rung"
+    sleep "$COOLDOWN_S"
+  fi
+  FIRST_RUNG=0
   echo ">> benchmarking $VARIANT $RUNG ($DETAIL)"
   EXTRA=()
   [ "$RUNTIME" = "llamacpp" ] && EXTRA=(--spawn-server)
   python -m harness.bench \
     --model "$MODEL" --variant "$VARIANT" --runtime "$RUNTIME" \
     --quant "$RUNG" --quant-detail "$DETAIL" \
-    --iters "$ITERS" --max-tokens "$MAX_TOKENS" \
-    --out "$RESULTS_DIR/${VARIANT}-${DETAIL}.json" ${EXTRA[@]+"${EXTRA[@]}"}
+    --iters "$ITERS" --max-tokens "$MAX_TOKENS" --require-quiet \
+    --out "$RESULTS_DIR/${VARIANT}-${RUNTIME}-${DETAIL}.json" ${EXTRA[@]+"${EXTRA[@]}"}
 done
 
 echo ">> done. Charts:  python -m analysis.plots '$RESULTS_DIR/${VARIANT}-*.json'"

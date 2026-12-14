@@ -13,7 +13,7 @@ Curated results live in `results/m6-32gb/<variant>-<runtime>-<detail>.json` (for
   "env":      { "...": "the reproducibility envelope" },
   "runs":     [ { "...": "one entry per (model, quant, runtime, metric) measurement" } ],
   "derived":  { "...": "roofline ceiling and cost crossover computed from the runs" },
-  "observed": { "...": "readings taken during the run: memory (and, in the curated files, conditions)" },
+  "observed": { "...": "readings taken during the run: memory, and the conditions at its start" },
   "protocol": { "...": "what was run, so the measurement protocol is checkable from the file" },
   "labels":   { "...": "which fields are [PUBLISHED], [MEASURE], [DERIVED]" }
 }
@@ -43,7 +43,7 @@ All sizes are decimal GB (bytes / 1e9).
 | `model` | Variant name from the registry, e.g. "E4B". |
 | `repo_id` | HF id loaded. |
 | `quant` | "full", "eight_bit", "four_bit". |
-| `quant_detail` | The concrete format, e.g. `"mlx-int4"`, `"Q4_K_M"`, `"Q8_0"`. |
+| `quant_detail` | The concrete format only, e.g. `"int4"`, `"int8"`, `"bf16"` (MLX), `"Q4_K_M"`, `"Q8_0"`, `"F16"` (GGUF); it is also the last part of the file name. |
 | `runtime` | "mlx-lm" or "llama.cpp". |
 | `context_len` | The configured context (`--context`). The MLX path does not use it and the fixed prompt is short, so it is not the sequence length of the run. |
 | `metric` | `"tpot_ms"`, `"ttft_ms"`, `"cold_start_s"`, `"tokens_per_sec"`, `"peak_rss_gb"`, `"max_concurrent_users"`. |
@@ -81,6 +81,18 @@ All sizes are decimal GB (bytes / 1e9).
 | `spilled` | `swap_increase_gb > swap_tolerance_gb`, or pressure rose from level 1. |
 | `sampler_error` | `null`, or the error that stopped the sampling thread or the final sample (the readings then cover only part of the run). |
 
+`observed.conditions` (design §9: "plugged in, Low Power Mode off, other apps closed"): what the machine looked like when the run started. Every key is `null` when it could not be read; nothing is guessed. `bench --require-quiet` refuses to start unless `ac_power` is true, `low_power_mode` is false, `pressure_level` is 1 and `other_llama_servers` is 0 (unknown counts as not quiet).
+
+| Field | Meaning |
+|---|---|
+| `ac_power` | From `pmset -g batt`: true on AC power, false on battery. |
+| `low_power_mode` | From `pmset -g` (`lowpowermode`). |
+| `pressure_level` | `kern.memorystatus_vm_pressure_level` at the start. |
+| `swap_used_gb` | System swap in use at the start (the baseline the spill rule measures a rise above). |
+| `load_average_1m` | One-minute load average at the start. |
+| `other_llama_servers` | Running `llama-server` processes other than the one named by `--server-pid`. Other jobs are not detected: closing them is the operator's job, this records only what is checkable. |
+| `free_disk_gb` | Free space on the volume the run started from. |
+
 ## `protocol` — what was run
 
 `prompt_sha256`, `max_tokens`, `iters`, `warmup_generations` (1: one warm-up generation with the measured prompt and `max_tokens`), `warmup_max_tokens`, `tpot_drop_leading_tokens` (the `--warmup` flag: leading tokens dropped from the TPOT median), `context_len`, and `generated_tokens` (one entry per iteration, so a run that hit end-of-text before `max_tokens` is visible).
@@ -106,5 +118,5 @@ All sizes are decimal GB (bytes / 1e9).
 
 ## Changelog
 
-- **1.1 → 1.2:** `value` of the latency and throughput runs is the median (it was the mean), and `iterations` keeps every iteration's value. New top-level `observed` (memory: peak RSS, Metal peak, swap and pressure readings, the spill verdict, headroom and the what-if flag) replaces the undocumented `derived.memory`; new top-level `protocol`. Spill is now an observed swap increase or pressure rise, not "peak RSS above RAM". Memory readings are decimal GB and a missing `hw.memsize` gives `null`, not an assumed 32 GB. `report.py` refuses to write `NaN`/infinity. `derived` is documented as the code writes it. No curated result files existed under 1.1, so nothing was migrated.
+- **1.1 → 1.2:** `value` of the latency and throughput runs is the median (it was the mean), and `iterations` keeps every iteration's value. New top-level `observed` (memory: peak RSS, Metal peak, swap and pressure readings, the spill verdict, headroom and the what-if flag) replaces the undocumented `derived.memory`; new top-level `protocol`. Spill is now an observed swap increase or pressure rise, not "peak RSS above RAM". Memory readings are decimal GB and a missing `hw.memsize` gives `null`, not an assumed 32 GB. `quant_detail` is the format only (`int4`, not `mlx-int4`), and results are named `<variant>-<runtime>-<detail>.json`. New `observed.conditions`. `report.py` refuses to write `NaN`/infinity. `derived` is documented as the code writes it. No curated result files existed under 1.1, so nothing was migrated.
 - **1.0 → 1.1:** `memory_bandwidth_gb_s` is detected from the chip and memory size (M6: 16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]) or taken from `--bandwidth-gb-s`, and may be `null`; the run refuses a roofline without it. `unified_memory_gb` is now GiB-based (a 32 GB Mac reads 32, not 34). No result files existed under 1.0, so nothing was migrated.

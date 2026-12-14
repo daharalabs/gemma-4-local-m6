@@ -15,7 +15,7 @@ your own 32GB machine and read what actually happens.
 
 ## How to finish this capstone
 
-The graded artifact is a `results/<variant>-<runtime>-<quant>.json` file written by the
+The graded artifact is a `results/m6-32gb/<variant>-<runtime>-<detail>.json` (for example `E4B-mlx-int4.json`) file written by the
 harness, carrying the full reproducibility envelope (model, quant rung, runtime version,
 chip, unified-memory size, macOS version, raw per-token timings). `harness/report.py`
 refuses to write a file missing the chip or runtime version, so an un-reproducible number
@@ -139,17 +139,17 @@ ceiling or an estimate, never as an observation.
 
    ```bash
    python -m harness.bench --model ./models/build/E4B-mlx-int4 \
-       --variant E4B --runtime mlx --quant four_bit --quant-detail mlx-int4 \
-       --iters 5 --max-tokens 128 --out results/E4B-mlx-int4.json
+       --variant E4B --runtime mlx --quant four_bit --quant-detail int4 \
+       --iters 5 --max-tokens 128 --require-quiet
    ```
 
 6. **Read the verdict.** Turn the result into the latency / privacy / cost read:
 
    ```bash
-   python -m analysis.when_local_wins --results results/E4B-mlx-int4.json
+   python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
    ```
 
-7. **Draw the charts** (optional): `python -m analysis.plots 'results/*.json' --out-dir analysis`.
+7. **Draw the charts** (optional): `python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis`.
 
 For the whole thing end to end, one variant at a time:
 `scripts/run_full_ladder.sh E4B mlx`. To prove the harness works before a big download:
@@ -170,21 +170,21 @@ python -m models.download --variant E4B
 # 2. build every rung: full (bf16) -> eight_bit (INT8) -> four_bit (INT4)
 python -m quantize.ladder --variant E4B --target mlx --rungs all
 
-# 3. measure one rung; writes results/E4B-mlx-int4.json with the full envelope
+# 3. measure one rung; writes results/m6-32gb/E4B-mlx-int4.json with the full envelope
 python -m harness.bench --model ./models/build/E4B-mlx-int4 \
-    --variant E4B --runtime mlx --quant four_bit --quant-detail mlx-int4 \
-    --iters 5 --max-tokens 128 --out results/E4B-mlx-int4.json
+    --variant E4B --runtime mlx --quant four_bit --quant-detail int4 \
+    --iters 5 --max-tokens 128 --require-quiet
 
 # 4. the portable GGUF path (a CPU box or an NVIDIA host)
 python -m quantize.ladder --variant E4B --target gguf --rungs four_bit
 llama-server -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096 &
 python -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf \
     --variant E4B --runtime llamacpp --quant four_bit --quant-detail Q4_K_M \
-    --concurrency --budget-ms 50 --out results/E4B-Q4_K_M.json
+    --concurrency --budget-ms 50 --require-quiet
 
 # 5. the verdict and the charts
-python -m analysis.when_local_wins --results results/E4B-mlx-int4.json
-python -m analysis.plots 'results/*.json' --out-dir analysis
+python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
+python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis
 
 # 6. the cost crossover from your measured decode rate and wall power
 python -m harness.cost --tokens-per-sec <measured> --power-watts <measured> \
@@ -222,12 +222,12 @@ reaches it, so your measured rate will sit below it. That gap is the point, not 
 
 | Variant | Rung | Weight memory (DERIVED, FACTS §6) | Roofline ceiling on M6 at 170 GB/s (DERIVED, weights only) | TPOT / tokens/sec / peak RSS |
 |---|---|---|---|---|
-| E4B | 4-bit | ~4.0 GB | ~42 tok/s ceiling | run `make bench VARIANT=E4B DETAIL=mlx-int4` |
+| E4B | 4-bit | ~4.0 GB | ~42 tok/s ceiling | run `make bench VARIANT=E4B DETAIL=int4` |
 | E4B | 8-bit | ~8.0 GB | ~21 tok/s ceiling | run `make bench QUANT=eight_bit DETAIL=mlx-int8` |
-| 12B | 4-bit | ~6.0 GB | ~28 tok/s ceiling | run `make bench VARIANT=12B DETAIL=mlx-int4` |
+| 12B | 4-bit | ~6.0 GB | ~28 tok/s ceiling | run `make bench VARIANT=12B DETAIL=int4` |
 | 12B | 8-bit | ~12.0 GB | ~14 tok/s ceiling | run `make bench VARIANT=12B QUANT=eight_bit` |
 | 26B A4B | 4-bit | ~12.6 GB total (3.8B active) | ~89 tok/s ceiling on active params | run `make bench VARIANT=26B-A4B` |
-| 31B | 4-bit | ~15.4 GB | ~11 tok/s ceiling | run `make bench VARIANT=31B DETAIL=mlx-int4` |
+| 31B | 4-bit | ~15.4 GB | ~11 tok/s ceiling | run `make bench VARIANT=31B DETAIL=int4` |
 
 The 26B A4B row is where the MoE trap shows up (FACTS §1). It reads like its 3.8B active
 budget, so its ceiling is high, but all 25.2B parameters stay resident, so its memory
@@ -265,8 +265,9 @@ The discipline is not a promise in prose; it is enforced by the code.
   reviewer checks them once.
 - `harness/roofline.py` labels every ceiling `DERIVED (ceiling, not observed)` and pairs
   it with the measure command in its docstring.
-- Weights, GGUFs, and `results/*.json` are git-ignored, so nothing heavy and nothing
-  machine-specific enters history, and no key is ever hardcoded (everything reads from
+- Weights, GGUFs and scratch `results/*.json` are git-ignored, so nothing heavy enters history;
+  only the curated runs in `results/m6-32gb/` are committed (each with its reproduce command and
+  the conditions it was taken under), and no key is ever hardcoded (everything reads from
   the environment; `.env.example` documents the names).
 
 Run `make test` to check the registry against FACTS §1, the memory math against FACTS §6,
@@ -280,7 +281,7 @@ gemma-4-local/
 ├── quantize/      ladder.py + mlx_convert / gguf_convert / awq_export / gptq_export + fp8_note.md
 ├── harness/       bench.py + runtimes/{mlx,llamacpp} + memory/power/concurrency/roofline/cost/report
 ├── analysis/      when_local_wins.py + plots.py
-├── results/       runs land here (git-ignored); SCHEMA.md describes results.json
+├── results/       scratch runs (git-ignored) and the curated m6-32gb/ results; SCHEMA.md describes results.json
 ├── scripts/       run_full_ladder.sh + smoke.sh
 ├── tests/         registry, memory math, report envelope, roofline/cost
 ├── Dockerfile · docker-compose.yml   the portable GGUF path, containerized

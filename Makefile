@@ -6,11 +6,11 @@ VARIANT ?= E4B
 TARGET  ?= mlx
 RUNTIME ?= mlx
 QUANT   ?= four_bit
-DETAIL  ?= mlx-int4
+DETAIL  ?= int4
 MODEL   ?= ./models/build/$(VARIANT)-mlx-int4
 ITERS   ?= 5
 MAXTOK  ?= 128
-OUT     ?= results/$(VARIANT)-$(DETAIL).json
+OUT     ?= results/m6-32gb/$(VARIANT)-$(RUNTIME)-$(DETAIL).json
 RATE    ?= 0.30
 COST    ?= 1999
 GGUF    ?= ./models/build/$(VARIANT)-Q4_K_M.gguf
@@ -56,7 +56,7 @@ cost:  ## Cost crossover from MEASURED inputs (pass TPS=.. WATTS=..)
 		--electricity-rate $(RATE) --machine-cost $(COST)
 
 plots:  ## Draw the charts from measured results.json files
-	python -m analysis.plots 'results/*.json' --out-dir analysis
+	python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis
 
 verdict:  ## Print the latency / privacy / cost verdict for a results.json
 	python -m analysis.when_local_wins --results $(OUT)

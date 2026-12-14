@@ -344,3 +344,55 @@ def test_server_pid_is_refused_for_any_runtime_but_an_attached_llama_server(patc
         bench.run_bench(_args(runtime="mlx", server_pid=123), RUNNER)
     with pytest.raises(SystemExit, match="--server-pid"):
         bench.run_bench(_args(runtime="llamacpp", spawn_server=True, server_pid=123), RUNNER)
+
+
+# --- #23: conditions recorded, --require-quiet fails closed ---------------------------------
+
+LOUD = {"ac_power": False, "low_power_mode": None, "pressure_level": 2, "swap_used_gb": 17.0,
+        "load_average_1m": 9.0, "other_llama_servers": 1, "free_disk_gb": 80.0}
+
+
+def test_conditions_are_recorded_in_observed_for_every_run(patched):
+    report = bench.run_bench(_args(), RUNNER)
+    assert report.observed["conditions"]["ac_power"] is True  # the conftest's canned quiet state
+
+
+def test_require_quiet_refuses_before_anything_is_built(monkeypatch):
+    monkeypatch.setattr(bench, "observe_conditions", lambda ignore_pids=(): dict(LOUD))
+    monkeypatch.setattr(bench, "load_runtime", lambda *a, **k: pytest.fail("must refuse first"))
+    monkeypatch.setattr(bench, "resolve_bandwidth", lambda override, runner=None: 170)
+    with pytest.raises(SystemExit) as err:
+        bench.run_bench(_args(require_quiet=True), RUNNER)
+    message = str(err.value)
+    for needle in ("plugged in", "Low Power Mode", "pressure", "llama-server"):
+        assert needle in message
+
+
+def test_without_require_quiet_a_loud_machine_still_runs_and_is_recorded(patched, monkeypatch):
+    monkeypatch.setattr(bench, "observe_conditions", lambda ignore_pids=(): dict(LOUD))
+    report = bench.run_bench(_args(require_quiet=False), RUNNER)
+    assert report.observed["conditions"]["other_llama_servers"] == 1
+
+
+def test_the_attached_server_pid_is_excluded_from_the_other_servers_count(
+    patched, stub_llama_server, monkeypatch
+):
+    import os
+
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    seen = []
+    monkeypatch.setattr(bench, "observe_conditions",
+                        lambda ignore_pids=(): seen.append(list(ignore_pids)) or {})
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    bench.run_bench(
+        _args(runtime="llamacpp", llama_server_url=stub.url, server_pid=os.getpid()), RUNNER
+    )
+    assert seen == [[os.getpid()]]
+
+
+def test_require_quiet_passes_on_a_quiet_machine(patched):
+    report = bench.run_bench(_args(require_quiet=True), RUNNER)
+    assert report.runs  # ran normally

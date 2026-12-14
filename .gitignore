@@ -27,8 +27,9 @@ models/*/
 mlx-*/
 *-mlx-*/
 
-# Benchmark outputs. Every number here is machine-specific and must be
-# regenerated with the harness, so nothing measured is committed.
+# Benchmark outputs. Scratch runs directly under results/ are machine-specific and never
+# committed. The curated runs live in results/m6-32gb/ and ARE committed: `results/*.json` does
+# not cross a `/`, so that folder is not ignored (no exception rule is needed).
 results/*.json
 results/*.csv
 results/*.png

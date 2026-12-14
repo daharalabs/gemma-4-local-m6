@@ -32,6 +32,15 @@
     ]
   },
   "observed": {
+    "conditions": {
+      "ac_power": "<volatile>",
+      "free_disk_gb": "<volatile>",
+      "load_average_1m": "<volatile>",
+      "low_power_mode": "<volatile>",
+      "other_llama_servers": "<volatile>",
+      "pressure_level": "<volatile>",
+      "swap_used_gb": "<volatile>"
+    },
     "label": "MEASURE",
     "memory": {
       "compressor_segments_end": "<volatile>",
