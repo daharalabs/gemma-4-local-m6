@@ -28,8 +28,8 @@ historical comparison.
 - **The first real result is under memory pressure (read before quoting it).** `results/m6-32gb/E4B-mlx-int4.json` and
   `...-repeat.json` follow the protocol (5 x 128 tokens after 1 warm-up, repeat within the first file's stdev) but both report
   `spilled: yes`: memory pressure rose 1 -> 2 in each, the repeat saw a 1.9 GB swap increase, with about 17 GB of swap already
-  in use and other local jobs resident (an operator observation; the repeat also started at load average 5). The within-stdev
-  criterion is met on the numbers only. Throughput (about 18 tok/s as a median-gap rate, about 15 tok/s as a mean-gap rate, against a 42.5 tok/s derived ceiling) may be depressed by that, and the gaps within an iteration vary about 3x.
+  in use and other local jobs resident (an operator observation; the repeat also started at load average 5, and the 60 s idle swap reading in the evidence file is an unrecorded observation). The within-stdev
+  criterion is met on the numbers only. Throughput (about 18 tok/s as a median-gap rate, about 15 tok/s as a mean-gap rate, against a 42.5 tok/s derived ceiling) may be depressed by that, and the gaps within the first iteration range 4x to 5x from fastest to slowest.
   `results/s6-e4b-int4-run.txt` has the conditions. **S9 must re-run the ladder on a machine with the other jobs stopped and swap
   quiet before any number is published as a headline.** Never ask Sourav to kill jobs silently: ask.
 - **Schema 1.2 and the six rulings (S6).** `value` is the median (stdev is the sample stdev), every iteration is in `iterations`; memory
@@ -92,7 +92,7 @@ historical comparison.
   tests/integration/test_mlx_runtime_real.py`) loaded the raw E4B checkpoint and generated 8 tokens
   (a pass/fail check; no speed figure recorded); S5 #14 decided how the rungs are produced (ADR 0001).
 - **Makefile variable is `GGUF`** (`make serve-gguf GGUF=<file.gguf>`); the runtime's error hint now says so.
-- **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary;
+- **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary; a real llama.cpp `bench`/concurrency run (S9);
   concurrency ramp against the stub with a real timing profile (S7); unknown `--runtime` names still fall through to MLX.
 - **CI regression tests assume exactly two workflows** (`ci.yml`, `secrets.yml`) and eight required checks. A new workflow
   (S11 deck, S12 book, S16 release) must update `tests/regression/test_ci_workflows.py`, and must not add required checks that

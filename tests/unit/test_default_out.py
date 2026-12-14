@@ -84,3 +84,26 @@ def test_an_existing_result_is_never_replaced_silently(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="refusing to overwrite"):
         bench.main(["--model", "m", "--variant", "E4B", "--out", str(out)])
     assert out.read_text() == "committed result"
+
+
+def test_an_out_that_is_a_directory_is_refused_before_measuring(monkeypatch, tmp_path):
+    monkeypatch.setattr(bench, "run_bench", lambda a, r=None: pytest.fail("must refuse first"))
+    with pytest.raises(SystemExit, match="is a directory"):
+        bench.main(["--model", "m", "--variant", "E4B", "--out", str(tmp_path)])
+
+
+def test_the_makefile_never_passes_a_rung_blind_quant_detail_or_out():
+    text = (ROOT / "Makefile").read_text()
+    guarded = {
+        "--quant-detail $(DETAIL)": "$(if $(DETAIL),--quant-detail $(DETAIL))",
+        "--out $(OUT)": "$(if $(OUT),--out $(OUT))",
+        "--quant-detail $(GGUF_DETAIL)": "$(if $(GGUF_DETAIL),--quant-detail $(GGUF_DETAIL))",
+    }
+    for bare, wrapped in guarded.items():
+        assert bare not in text.replace(wrapped, ""), bare
+
+
+def test_the_scripts_that_rerun_pass_force_or_offer_it():
+    assert "--force" in (ROOT / "scripts" / "smoke.sh").read_text()
+    ladder = (ROOT / "scripts" / "run_full_ladder.sh").read_text()
+    assert "FORCE" in ladder and "${FORCE_FLAG}" in ladder

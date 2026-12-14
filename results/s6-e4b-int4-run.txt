@@ -21,17 +21,17 @@ overwrite an existing result, so re-running into the same paths needs --force or
 
 Conditions the harness recorded at the start of each run (observed.conditions): AC power true, Low Power
 Mode false, pressure level 1, no other llama-server process, free disk 103.703 GB (first) and 93.846 GB
-(repeat: about 10 GB less after a minute, so something else was writing), load average 1.65 (first) and 5.1
+(repeat: about 10 GB less, about two minutes later; the cause is not established), load average 1.65 (first) and 5.1
 (repeat; a load of 5 is not a quiet machine). Swap in use at the start: 17.684 GB (first run) and 16.848 GB
 (repeat). Other local jobs were still
 running on this shared Mac (design §9 asks for other apps closed). That is an operator observation, not a
 harness reading: --require-quiet checks AC power, Low Power Mode, memory pressure and llama-server only, and
 cannot see other jobs, the load average, swap or disk. It passed in both runs.
 
-Idle swap wobble measured before the first run (reproduce: sample psutil.swap_memory().used every 0.1 s for
-60 s on the idle machine and take the largest rise above the running minimum): 579 samples, swap in use
-17.684 GB at the start, the minimum and the maximum, so the largest rise was 0.000 GB. The output is this
-line; no separate file was kept. The spill
+Swap wobble observed before the first run (an unrecorded operator observation: no script or output file was
+kept, and the machine was not idle, other jobs were running): sampling swap in use every 0.1 s for 60 s, it
+stayed at 17.684 GB, so the largest rise above the running minimum was 0.000 GB. It supports no change to the
+provisional tolerance and is not a measurement to cite. The spill
 tolerance in the code (swap_tolerance_gb 0.1) is a provisional allowance; this window shows no wobble
 to base a different value on, and it is not changed.
 
@@ -42,7 +42,8 @@ token, in ms), computed with statistics.quantiles:
                         min     q1     median   q3     max     mean (mean rate)
   first run             32.8    43.4   58.7     90.4   135.6   67.3 (14.9 tok/s)
   repeat                30.8    49.6   56.1     70.1   156.7   63.4 (15.8 tok/s)
-So the median-gap rate (about 18 tok/s) sits above the mean-gap rate (about 15 tok/s), and the fastest gaps
+Like for like on iteration 1, the median-gap rate is 17.04 tok/s (first run) and 17.83 (repeat) against
+mean-gap rates of 14.87 and 15.78: the median-gap rate sits above the mean-gap rate. The fastest gaps
 (about 31 to 33 ms, 30 to 32 tok/s) are still slower than the derived floor of 23.5 ms. The stdev in the
 headline is the stdev of five per-iteration medians, so it understates the spread of the gaps. Whether the
 spread comes from memory pressure, other load or MLX's own token pipelining is not established here.
@@ -76,6 +77,7 @@ swapping by itself; its cause is not established.
 That is the design's definition of a spill: an observed swap increase or pressure rise during the run. Swap and
 pressure are system-wide, so the readings cannot say whose pages moved; with about 17.7 GB of swap already in
 use and other jobs resident, this Mac is short of free memory even for a 4.2 GB model. These two files are
-therefore real, protocol-conforming measurements taken under memory pressure, not a clean baseline: the
+therefore real measurements that followed the protocol's settings (but not its quiet-machine condition),
+taken under memory pressure, not a clean baseline: the
 throughput may be depressed by it. S9 (curated results) should re-run on a machine with the other jobs
 stopped and swap quiet before any number from here is published as the ladder's headline.

@@ -175,7 +175,8 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(
-        "--results", default="results/results.json", help="Path to a results.json from the harness."
+        "--results", default="results/m6-32gb/E4B-mlx-int4.json",
+        help="Path to a results.json from the harness.",
     )
     args = p.parse_args(argv)
     with open(args.results) as f:

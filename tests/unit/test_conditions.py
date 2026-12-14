@@ -94,3 +94,8 @@ def test_unreadable_numeric_probes_are_none(key):
     c = observe(run=runner(), swap_probe=boom, pressure_probe=lambda: None, loadavg=boom,
                 disk_probe=boom)
     assert c[key] is None
+
+
+def test_the_llama_server_message_names_the_server_pid_remedy():
+    c = go(pgrep=(0, "111 llama-server\n"))
+    assert any("--server-pid" in p for p in quiet_problems(c))

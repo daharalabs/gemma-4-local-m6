@@ -109,6 +109,7 @@ def quiet_problems(conditions: dict) -> list[str]:
     servers = conditions.get("other_llama_servers")
     if servers is None or servers > 0:
         problems.append(
-            f"other llama-server processes are running or unknown (count={servers!r}); stop them"
+            f"other llama-server processes are running or unknown (count={servers!r}); "
+            "stop them, or pass --server-pid for the attached server you are measuring"
         )
     return problems

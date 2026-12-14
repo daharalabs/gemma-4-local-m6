@@ -461,6 +461,8 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
             "(pass --out <tmp path>), never into the evidence directory."
         )
 
+    if os.path.isdir(args.out):
+        raise SystemExit(f"--out {args.out} is a directory; give a file path")
     if os.path.exists(args.out) and not args.force:
         raise SystemExit(
             f"refusing to overwrite {args.out} (pass --force to replace it, or --out elsewhere)"

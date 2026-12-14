@@ -18,6 +18,8 @@ ITERS="${ITERS:-5}"
 MAX_TOKENS="${MAX_TOKENS:-128}"
 COOLDOWN_S="${COOLDOWN_S:-60}"  # design §9: 60 s between rungs
 FIRST_RUNG=1
+FORCE_FLAG=""
+[ "${FORCE:-0}" = "1" ] && FORCE_FLAG="--force"  # re-run over existing results
 
 echo ">> variant=$VARIANT target=$TARGET"
 
@@ -64,7 +66,7 @@ for RUNG in full eight_bit four_bit; do
   python -m harness.bench \
     --model "$MODEL" --variant "$VARIANT" --runtime "$RUNTIME" \
     --quant "$RUNG" --quant-detail "$DETAIL" \
-    --iters "$ITERS" --max-tokens "$MAX_TOKENS" --require-quiet \
+    --iters "$ITERS" --max-tokens "$MAX_TOKENS" --require-quiet ${FORCE_FLAG} \
     --out "$RESULTS_DIR/${VARIANT}-${RUNTIME}-${DETAIL}.json" ${EXTRA[@]+"${EXTRA[@]}"}
 done
 

@@ -372,12 +372,12 @@
 <span class="c"># 2. build every rung: full (bf16) -> eight_bit (INT8) -> four_bit (INT4)</span>
 <span class="k">python</span> -m quantize.ladder --variant E4B --target mlx --rungs all
 
-<span class="c"># 3. measure one rung; writes results/m6-32gb/E4B-mlx-int4.json with the full envelope</span>
+<span class="c"># 3. measure one rung; writes results/m6-32gb/E4B-mlx-int4.json with the full envelope (committed: add --force or --out to re-run)</span>
 <span class="k">python</span> -m harness.bench --model ./models/build/E4B-mlx-int4 <span class="p">\</span>
     --variant E4B --runtime mlx --quant four_bit --quant-detail int4 <span class="p">\</span>
     --iters 5 --max-tokens 128 --require-quiet
 
-<span class="c"># 4. the portable GGUF path (a CPU box or an NVIDIA host)</span>
+<span class="c"># 4. the portable GGUF path (a CPU box or an NVIDIA host; off a Mac drop --require-quiet)</span>
 <span class="k">python</span> -m quantize.ladder --variant E4B --target gguf --rungs four_bit
 <span class="k">llama-server</span> -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096 &amp;
 <span class="k">python</span> -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf <span class="p">\</span>
