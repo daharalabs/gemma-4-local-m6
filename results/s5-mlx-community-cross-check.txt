@@ -6,16 +6,15 @@ Not committed: the download lives in models/build/ (git-ignored). Sizes are byte
 Repo: mlx-community/gemma-4-e4b-it-4bit (found with: hf models ls --search "gemma-4-E4B" --author mlx-community).
 Plain 4-bit, chosen as the like-for-like comparison with our INT4 (the same author also lists a mixed-precision
 "OptiQ" variant, not used). Hub revision read: 475b9088d29754a3379866cf5aeb6b41acd313c2. Public, not gated.
-The hub tags it license:gemma (as read on 2026-12-14; recorded as observed, not interpreted). Its README names
+The hub tags it license:gemma (as read on 2026-12-14; recorded as observed, not interpreted). The base repo
+google/gemma-4-E4B-it is tagged Apache-2.0 on the hub (FACTS [C22]); this mlx-community repo carries its own tag,
+and the difference is not resolved here. Its README names
 base_model google/gemma-4-E4B-it. Hub file list totals 5179241512 B.
 
-Reproduce (about 5.2 GB of free disk; network; needs models/build/E4B-mlx-int4 from #19 for the comparison):
-  python - <<'PY'
-  from models import download as d
-  n, src = d.expected_download_bytes("mlx-community/gemma-4-e4b-it-4bit", 6 * 10**9,
-                                     revision="475b9088d29754a3379866cf5aeb6b41acd313c2")
-  print(n, src); d.ensure_free_space(n, "models/build")   # the downloader's own free-disk rule (10% margin)
-  PY
+Reproduce (about 5.7 GB of free disk: the 5.2 GB download plus the downloader's 10% margin; network; the
+comparison needs models/build/E4B-mlx-int4 from #19):
+  python -c 'from models import download as d; n, src = d.expected_download_bytes("mlx-community/gemma-4-e4b-it-4bit", 6 * 10**9, revision="475b9088d29754a3379866cf5aeb6b41acd313c2"); print(n, src); d.ensure_free_space(n, "models/build")'
+    (the downloader's own free-disk rule, 10% margin; run from the repo root)
   -> expected_download_bytes 5179239349 source hub; free-disk check ok
   hf download mlx-community/gemma-4-e4b-it-4bit --revision 475b9088d29754a3379866cf5aeb6b41acd313c2 \
     --local-dir models/build/crosscheck-gemma-4-e4b-it-4bit

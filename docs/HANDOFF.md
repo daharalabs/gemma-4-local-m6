@@ -10,7 +10,7 @@ Issues #20-#23 are S6; the full list is in `docs/ROADMAP.md`.
 Merged in S5: PR #71 (the S5 plan, issue #70), PR #72 (#14: the conversion spike, `docs/adr/0001-e4b-conversion.md`,
 `results/s5-spike-evidence.txt`), PR #73 (#15: MLX converter tests), PR #74 (#16: GGUF converter tests), PR #75 (#18: AWQ/GPTQ
 fakes), PR #76 (#17: the ladder), PR #77 (#19: the six real E4B rungs, `results/s5-e4b-rungs.txt`), and the PR that carries this
-file (#78, the approved mlx-community cross-check, `results/s5-mlx-community-cross-check.txt`). Earlier: S4 merged PRs #65-#69.
+file (PR #79, issue #78: the approved mlx-community cross-check, `results/s5-mlx-community-cross-check.txt`). Earlier: S4 merged PRs #65, #66, #67 and #69 (#68 is an issue).
 
 The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified against the hub's file list,
 git-ignored). Besides the E4B weights, the only other download is the labelled mlx-community cross-check in `models/build/crosscheck-gemma-4-e4b-it-4bit` (5.2 GB, not a rung). 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
@@ -38,10 +38,12 @@ historical comparison.
   `tools/venv-gguf` (transformers 5.27.1; the script's pinned 4.57.6 cannot read this model's tokenizer config). Run the GGUF
   ladder with `LLAMA_CPP_DIR=tools/llama.cpp LLAMA_CONVERT_PYTHON=tools/venv-gguf/bin/python` (setup commands in
   `results/s5-spike-evidence.txt`). Nothing loads `.env`.
-- **Shared, resource-hungry machine.** During S5 the M6 also ran Sourav's other jobs (a 35B Qwen `llama-server` on :8080 and an
-  era-v5 eval Python): swap grew to 58 GB, free disk fell from 57 GiB to 5.7 GiB, and one `mlx_lm.convert` hit a Metal GPU
-  timeout (a re-run passed). Before any build or benchmark check `df -h .`, `sysctl vm.swapusage`, `pgrep -fl llama-server`.
-  **S6 and later benchmarks must run with those other jobs stopped** (design §9: other apps closed), or the numbers are not clean.
+- **Shared, resource-hungry machine.** During S5 the M6 also ran other local jobs (a large `llama-server` and an eval Python):
+  swap grew to tens of GB and filled most of the disk, and one `mlx_lm.convert` hit a Metal GPU timeout (a re-run passed). These
+  were observed during the session, not recorded in a results file; the committed evidence only shows the free-disk figures the
+  ladder printed (58.5 GB, 27.5 GB, 75.6 GB in `results/s5-e4b-rungs.txt`). Before any build or benchmark check `df -h .`,
+  `sysctl vm.swapusage`, `pgrep -fl llama-server`. **S6 and later benchmarks must run with those other jobs stopped** (design §9:
+  other apps closed), or the numbers are not clean.
 - **Fakes encode API beliefs.** The AWQ/GPTQ tests (`awq`, `gptqmodel`, `datasets` fakes) and the MLX converter fake accept any
   keyword arguments; the real signatures were not verified for AWQ/GPTQ (a design §2 non-goal). The `mlx_lm.convert` keyword names
   are pinned by a `hardware`-marked test. Evidence files under `results/*.txt` and `docs/adr/*.md` are drift-scanned: never paste
@@ -60,7 +62,7 @@ historical comparison.
 - **Local venv has the `mlx` extra** (`uv pip install -e '.[mlx]'`: mlx-lm 0.32.2, transformers 5.27.1; resolves with the
   `huggingface_hub>=0.34` pin). CI still installs `.[dev]` only. The real MLX smoke test (`pytest -m hardware
   tests/integration/test_mlx_runtime_real.py`) loaded the raw E4B checkpoint and generated 8 tokens
-  (a pass/fail check; no speed figure recorded); S5 #14 still has to decide how the quantized rungs are produced.
+  (a pass/fail check; no speed figure recorded); S5 #14 decided how the rungs are produced (ADR 0001).
 - **Makefile variable is `GGUF`** (`make serve-gguf GGUF=<file.gguf>`); the runtime's error hint now says so.
 - **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary; `bench` full run with real runtimes (S6);
   concurrency ramp against the stub with a real timing profile (S7); unknown `--runtime` names still fall through to MLX.
@@ -107,7 +109,7 @@ historical comparison.
   metadata, a few KB); the post-download check ignores `.cache`. A plain download that hits a non-gated hub or network error
   still ends in a traceback (Python exit 1); only `--verify` maps those (exit 6). If any matching hub file lacks a size, the expected size falls back (all or nothing) to the BF16
   estimate and prints `size source: bf16-estimate`. `--verify` without `--revision` compares against hub HEAD.
-- **Deferred from S3:** the pre-quantized `mlx-community` cross-check (design §9, allowed only as a labelled cross-check) belongs to S5.
+- **mlx-community cross-check:** done in S5 (`results/s5-mlx-community-cross-check.txt`, labelled cross-check only, not a rung).
 - **Tests for the hub** build exceptions with `cls.__new__` because `GatedRepoError(...)` needs a live HTTP response; a gated
   repo is `GatedRepoError`, a subclass of `RepositoryNotFoundError`, so catch it first. `model_info` succeeds for gated repos
   (use `auth_check`). The `hardware` test needs network and the 16 GB local copy (`pytest -m hardware tests/integration/test_e4b_weights.py`).
