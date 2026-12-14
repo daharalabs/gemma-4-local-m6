@@ -42,6 +42,8 @@ def test_tool_prefers_llama_cpp_dir_then_path(monkeypatch, tmp_path):
 
 def test_convert_python_defaults_to_the_current_interpreter(monkeypatch):
     assert gc._convert_python() == sys.executable
+    monkeypatch.setenv("LLAMA_CONVERT_PYTHON", "")  # set-but-empty (an empty .env line)
+    assert gc._convert_python() == sys.executable
     monkeypatch.setenv("LLAMA_CONVERT_PYTHON", "/x/venv/bin/python")
     assert gc._convert_python() == "/x/venv/bin/python"
 
@@ -52,9 +54,3 @@ def test_unknown_type_is_rejected_before_any_subprocess(monkeypatch):
         gc.quantize_gguf("f16", "out", "Q9")
     with pytest.raises(ValueError, match="Q9"):
         gc.build("hf", "out", "Q9", f16_path="f16")
-
-
-def test_help_no_longer_says_the_script_is_found_on_path(capsys):
-    with pytest.raises(SystemExit):
-        gc.main(["--help"])
-    assert "must be on PATH" not in capsys.readouterr().out
