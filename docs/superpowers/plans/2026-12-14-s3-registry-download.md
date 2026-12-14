@@ -6,7 +6,7 @@
 
 **Architecture:** `models/download.py` gains injectable hub access (`api` and `downloader` parameters, `huggingface_hub` imported lazily) so every test mocks the hub. The registry gains an optional `fallback_repo_ids` list. Sizes come from the hub's own file metadata, not from a BF16 estimate.
 
-**Tech Stack:** Python 3.12, `huggingface_hub>=0.24` (already core), pytest, PyYAML.
+**Tech Stack:** Python 3.12, `huggingface_hub>=0.34` (already core; was `>=0.24`, a `>=1.0` bump in PR #59 was reverted to `>=0.34` because `transformers<5.0` caps the hub below 1.0), pytest, PyYAML.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-m6-capstone-design.md` §3 (disk ~262 GB, E4B mandatory), §6 row S3, §9 (fallback paragraph).
 
@@ -14,7 +14,7 @@
 
 - Never read, print or grep `.env`. Auth comes from the process `HF_TOKEN` or the cached `hf auth login`; never echo either.
 - Hub facts read 2026-12-14 (public API, re-checked in review round 1): the five Gemma 4 repos report `gated: False` and `license:apache-2.0`; E4B is one 15.99 GB `model.safetensors` plus `chat_template.jinja`, `config.json`, `generation_config.json`, `processor_config.json`, `tokenizer.json`, `tokenizer_config.json`. So `HF_TOKEN` is optional for these repos; "gated" wording in README, `.env.example`, HANDOFF and the website is wrong once the real run confirms it.
-- `huggingface_hub` is pinned `>=0.24`; this plan bumps the pin to `>=1.0` (the `hf` CLI and `HfApi.auth_check` need it; installed is 2.7.0).
+- `huggingface_hub` pin is `>=0.34` (PR #59): `auth_check` and the `hf` CLI both exist from 0.34, and `transformers<5.0` requires hub `<1.0`, so `>=1.0` would break the `export` extra.
 - Honesty rule: a repo id is `verified: true` only after a hub metadata read, with a FACTS citation and read date. Sizes are [MEASURE] (from hub metadata or local files), never typed in by hand.
 - Weights are git-ignored (`models/weights/`, confirmed). Nothing downloaded is committed.
 - Drift test: write weight sizes as "24 GB" (with a space); no "M4", "273", "24GB" outside historical markers.
@@ -46,7 +46,7 @@
 - [ ] Implement `check_access` via `api.model_info(repo_id, token=token)` and `resolve_repo_id`; import hub exceptions lazily. Registry loader treats a missing `fallback_repo_ids` as `[]`.
 - [ ] Write `test_gated_message_names_license_url` (the CLI stderr for a gated result, and the wrapped `GatedRepoError` from a fake downloader, both contain `https://huggingface.co/<repo_id>`) and `test_not_found_message_says_not_authorized_too`. Implement. Run `pytest tests/unit/test_download_access.py`; expect PASS.
 - [ ] Move `allow_patterns` to a module constant that also matches `*.jinja` (and the existing patterns); test `test_patterns_match_real_e4b_file_list` using the E4B file names above, asserting `chat_template.jinja` and `processor_config.json` match and `.gitattributes` does not.
-- [ ] Bump `huggingface_hub>=1.0` in `pyproject.toml`.
+- [x] Bump `huggingface_hub` in `pyproject.toml` (done as `>=0.34`, see Global Constraints).
 - [ ] Replace the stale `.env` hint at `models/download.py` (~line 97): print the note only when `huggingface_hub.get_token()` returns nothing, and say "run `hf auth login` or export HF_TOKEN". Test `test_no_note_when_logged_in` (monkeypatch `get_token`). Fix README lines 120 and 167 the same way, and correct the "gated" wording in README, `.env.example` and the `models/download.py` and `registry.yaml` header comments once the real run confirms `gated: False` (website text is S10).
 - [ ] Real read-only run: `python -m models.download --check`. For each id that returns `ok`, set `verified: true` in the registry, add `fallback_repo_ids` only for ids the hub confirmed, add FACTS [C22] "Hugging Face model_info, read 2026-12-14" recording `gated` and license per id, and replace `test_only_moe_id_is_marked_verified` with `test_every_verified_id_is_cited_in_facts`. A fallback id is added only if the primary 404s, found with `api.list_models(author="google", search=...)`, and confirmed by `auth_check`. If E4B's id is gated and `auth_check` fails, stop and report to Sourav (the license acceptance is theirs to do).
 - [ ] `ruff check . && pytest --cov`, ratchet floor if it rose, commit, PR `feat(models): verify HF repo ids and gated access`, `Closes #8`.
@@ -57,7 +57,7 @@
 
 **Interfaces:**
 - Consumes: `resolve_repo_id` from Task 1.
-- Produces: `expected_download_bytes(repo_id, api=None, token=None, revision=None) -> tuple[int, str]` (bytes and source `"hub"` or `"bf16-estimate"`, the source is printed); `dir_size_bytes(path) -> int`; `ensure_free_space(expected_bytes: int, target: str, already_bytes: int = 0, margin: float = 0.10, disk_usage=shutil.disk_usage) -> None` raising `InsufficientDiskError(needed, free)`; `download(variant, model_dir=None, revision=None, *, api=None, downloader=None, disk_usage=shutil.disk_usage) -> str`.
+- Produces: `expected_download_bytes(repo_id, estimate_bytes, api=None, token=None, revision=None) -> tuple[int, str]` (ruling: `estimate_bytes` added so the BF16 fallback needs no registry access) (bytes and source `"hub"` or `"bf16-estimate"`, the source is printed); `dir_size_bytes(path) -> int`; `ensure_free_space(expected_bytes: int, target: str, already_bytes: int = 0, margin: float = 0.10, disk_usage=shutil.disk_usage) -> None` raising `InsufficientDiskError(needed, free)`; `download(variant, model_dir=None, revision=None, *, api=None, downloader=None, disk_usage=shutil.disk_usage) -> str`.
 
 - [ ] Write `test_expected_bytes_sums_matching_files` (fake `model_info(files_metadata=True)` siblings, only files matching the existing `allow_patterns` counted) `test_expected_bytes_falls_back_when_any_size_none` (one sibling `None` → all-or-nothing estimate, source printed) and `test_download_computes_already_bytes_from_target` (pre-seeded files in the target are subtracted). Expect FAIL.
 - [ ] Write `test_ensure_free_space_refuses` (free = needed → raises because of the 10% margin), `test_ensure_free_space_counts_partial_download` (`already_bytes` subtracted), `test_ensure_free_space_ok`. Expect FAIL.
