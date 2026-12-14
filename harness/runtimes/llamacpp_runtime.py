@@ -79,7 +79,7 @@ class LlamaCppRuntime(Runtime):
                 if "version" in line.lower():
                     return line.strip()
             return blob.strip().splitlines()[0] if blob.strip() else "unknown"
-        except Exception:  # pragma: no cover - binary not installed
+        except Exception:  # binary not installed or not runnable
             return "unknown"
 
     def _health_ok(self) -> bool:

@@ -82,7 +82,11 @@ class _Proc:
 def _spawn(monkeypatch, proc, healthy_after=1):
     seen = {}
     clock = {"t": 0.0}
-    health = iter([False] * (healthy_after - 1) + [True] * 1000)
+    calls = {"n": 0}
+
+    def health_ok():
+        calls["n"] += 1
+        return calls["n"] >= healthy_after
 
     def popen(cmd, **kw):
         seen["cmd"] = cmd
@@ -97,7 +101,7 @@ def _spawn(monkeypatch, proc, healthy_after=1):
         ),
     )
     rt = LlamaCppRuntime(spawn=True, model_path="m.gguf", port=9123, n_ctx=512, n_gpu_layers=7)
-    monkeypatch.setattr(rt, "_health_ok", lambda: next(health))
+    monkeypatch.setattr(rt, "_health_ok", health_ok)
     return rt, seen
 
 

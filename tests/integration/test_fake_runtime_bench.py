@@ -131,6 +131,10 @@ def _cold_start_runs(report):
 
 def test_attached_llama_server_records_no_cold_start(patched, stub_llama_server, monkeypatch):
     monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    # CI has no llama-server binary; never shell out to it from this test.
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
     stub = stub_llama_server()
     report = bench.run_bench(_args(runtime="llamacpp", llama_server_url=stub.url))
     assert _cold_start_runs(report) == []  # the health-check time is not a cold start
