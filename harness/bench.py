@@ -100,7 +100,9 @@ def run_bench(args: argparse.Namespace) -> Report:
         raise SystemExit(str(exc)) from exc
 
     # Build the runtime.
-    if args.runtime.lower().startswith("llama") or args.runtime == "gguf":
+    if args.runtime.lower() == "fake":
+        runtime = load_runtime("fake")
+    elif args.runtime.lower().startswith("llama") or args.runtime == "gguf":
         runtime = load_runtime(
             "llamacpp",
             server_url=args.llama_server_url,
