@@ -4,23 +4,26 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S2 complete; next: S3** (Registry + download), first issue **#8** "Verify HF repo ids and license access".
-Issues #8-#10 are S3; the full list is in `docs/ROADMAP.md`.
+**S3 complete; next: S4** (Runtime layer), first issue **#11** "Runtime base interface and fake runtime".
+Issues #11-#13 are S4; the full list is in `docs/ROADMAP.md`.
 
-Merged in S2: PR #50 (issue #4: M6 bandwidth cited as FACTS [C21], prices re-read, `READ_DATE` 2026-12-14),
-PR #51 (issue #5: `harness/hardware.py`, M6 `CHIPS` rows, schema 1.1), PR #52 (issue #6: registry, references, FACTS,
-README, SPEC, website now say M6 / 32 GB / 170 GB/s), and the drift test (issue #7, the PR that carries this file).
+Merged in S3: PR #59 (issue #8: `models/download.py` probes every registry id with `HfApi.auth_check`, `--check`,
+fallback ids, gated wrap; FACTS [C22]), PR #60 (issue #9: free-disk check from the hub's file sizes), PR #62 (issue
+#61, the code for #10: `verify_local` and `--verify`), and the PR that carries this file (issue #10: the real E4B
+download, evidence in `results/s3-e4b-download.txt`). Also merged this session: PR #55 (CLAUDE.md now says 170 GB/s is
+[PUBLISHED], FACTS [C21]) and PR #57 (the S3 plan).
 
-Prerequisite for S3 (issues #8-#10): `HF_TOKEN` must be in the process environment (nothing loads `.env`;
-sessions never source it), e.g. Sourav exports it or runs `hf auth login`, and has accepted the Gemma license.
+The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified against the hub's file list,
+git-ignored). Nothing else is downloaded: 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
 
 Open for Sourav (design §10): machine price, currency and electricity rate for the cost verdict (blocks
 S7); where, if anywhere, the deck is published (needed at S11).
 
-What exists after S2: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; coverage floor 32 (measured 32.4%; both
-`fail_under` and `BASELINE_COVERAGE_FLOOR` are 32); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
-issues (#1-#44) plus #48; the M6 reference machine everywhere, with M4 only as labelled historical comparison.
+What exists after S3: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 43 (measured 43.5%; both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 43); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+issues (#1-#44) plus #48 and the S3 extras (#54, #56, #61); the M6 reference machine everywhere, with M4 only as labelled
+historical comparison.
 
 ## Gotchas
 - **CI regression tests assume exactly two workflows** (`ci.yml`, `secrets.yml`) and eight required checks. A new workflow
@@ -52,8 +55,22 @@ issues (#1-#44) plus #48; the M6 reference machine everywhere, with M4 only as l
 - **Left minor from S2 reviews:** a `bandwidth_source` field (detected vs override) would be a schema change; the
   `platform.processor()` chip fallback accepts "arm"/"x86_64" when `sysctl` fails; `bench` has no full happy-path test (S6 #21/#22).
 - **website/index.html** still carries the starter's design findings (contrast, hero eyebrow chip); S10 (#36) owns the page.
-- **`HF_TOKEN` hints are stale.** `models/download.py` (~line 98) and `website/index.html` (~lines 255, 369) tell users to put the
-  token in `.env`, but nothing loads `.env`; fix the message in S3 (#8-#10) / S10. There are no goldens until S8 (issue #5 said "regenerated goldens"; none existed).
+- **Hugging Face access (S3, done).** The five Gemma 4 repos are public and Apache-2.0 (FACTS [C22], read 2026-12-14), so a
+  token is optional. `huggingface_hub` reads `HF_TOKEN`, else the login from `hf auth login`; nothing loads `.env`.
+  `huggingface_hub>=0.34` is the pin (`auth_check` and the `hf` CLI exist from 0.34, and `transformers<5.0` caps the hub
+  below 1.0, so never pin `>=1.0` while the `export` extra has that cap). Still stale: `website/index.html` (~lines 254-255,
+  369) says gated/`.env`; S10 (#36) owns it. `SPEC.md:25` says the code reads `HF_TOKEN` itself (it is `huggingface_hub`).
+- **Downloader contract.** `python -m models.download`: `--variant`, `--check` (exit 1 only if E4B is unreachable), `--verify`
+  (compares each file's exact size with the hub's list; extra local files ignored; no hash). Exit codes: 0 ok; 1 `--check`
+  E4B unreachable; 2 not enough free disk (also argparse usage errors); 3 no reachable repo id; 4 gated repo; 5 `--verify`
+  found missing or truncated files; 6 hub unreachable during `--verify`. `ALLOW_PATTERNS` includes `*.jinja` (the chat
+  template, which S4-S6 need). Free-disk rule: refuse when `free < (expected - already) * 1.10`; the 10% margin is a ruling
+  (the design has no free-disk rule). `already` counts `.cache/huggingface/download/*.incomplete` partials; the post-download
+  check ignores `.cache`. If any matching hub file lacks a size, the expected size falls back (all or nothing) to the BF16
+  estimate and prints `size source: bf16-estimate`. `--verify` without `--revision` compares against hub HEAD.
+- **Tests for the hub** build exceptions with `cls.__new__` because `GatedRepoError(...)` needs a live HTTP response; a gated
+  repo is `GatedRepoError`, a subclass of `RepositoryNotFoundError`, so catch it first. `model_info` succeeds for gated repos
+  (use `auth_check`). The `hardware` test needs network and the 16 GB local copy (`pytest -m hardware tests/integration/test_e4b_weights.py`).
 - **Ignore rules:** `.env.*` is ignored except the literal `.env.example`; a template named `.env.sample` would be ignored.
 - **gitleaks must be installed locally** (`brew install gitleaks`); the PR loop uses it before commits and pushes.
 - **Settings the repo relies on:** GitHub secret-scanning push protection is enabled on the repo (it covers only provider

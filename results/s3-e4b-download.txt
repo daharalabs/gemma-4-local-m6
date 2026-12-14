@@ -1,0 +1,21 @@
+[MEASURE] S3 #10: E4B weights downloaded and verified, 2026-12-14.
+Machine: Apple M6, 32 GB (reference machine). Repo: google/gemma-4-E4B-it, public, Apache-2.0
+(FACTS [C22]). Not committed: models/weights/ is git-ignored.
+
+Reproduce (about 16 GB of disk; network; no token needed for this repo):
+  python -m models.download --variant E4B
+  python -m models.download --variant E4B --verify
+  pytest -m hardware tests/integration/test_e4b_weights.py
+
+Output of the download (end of log):
+  Downloaded 16.0 GB (expected 16.0 GB, source: hub)      [7 files, 47 min 29 s wall clock]
+
+Output of --verify (exit 0):
+  E4B: ok  local 16024781005 B, hub lists 16024781005 B
+
+pytest -m hardware tests/integration/test_e4b_weights.py:
+  1 passed
+
+Notes: the wall-clock time is this network on this day, not a benchmark. The byte counts are the
+sum of the files matching ALLOW_PATTERNS (weights, configs, tokenizer, chat_template.jinja);
+verification checks each file's exact size against the hub's file list, not a hash.
