@@ -1,0 +1,41 @@
+[MEASURE] S5 #78: labelled cross-check of a pre-quantized mlx-community build, 2026-12-14.
+CROSS-CHECK ONLY: this is NOT a rung of the ladder and no ladder result uses it (design §9 allows a
+pre-quantized mlx-community build only as a labelled cross-check). Machine: Apple M6, 32 GB.
+Not committed: the download lives in models/build/ (git-ignored). Sizes are bytes; GB is bytes / 1e9.
+
+Repo: mlx-community/gemma-4-e4b-it-4bit (found with: hf models ls --search "gemma-4-E4B" --author mlx-community).
+Plain 4-bit, chosen as the like-for-like comparison with our INT4 (the same author also lists a mixed-precision
+"OptiQ" variant, not used). Hub revision read: 475b9088d29754a3379866cf5aeb6b41acd313c2. Public, not gated.
+The hub tags it license:gemma (as read on 2026-12-14; recorded as observed, not interpreted). The base repo
+google/gemma-4-E4B-it is tagged Apache-2.0 on the hub (FACTS [C22]); this mlx-community repo carries its own tag,
+and the difference is not resolved here. Its README names
+base_model google/gemma-4-E4B-it. Hub file list totals 5179241512 B.
+
+Reproduce (about 5.7 GB of free disk: the 5.2 GB download plus the downloader's 10% margin; network; the
+comparison needs models/build/E4B-mlx-int4 from #19):
+  python -c 'from models import download as d; n, src = d.expected_download_bytes("mlx-community/gemma-4-e4b-it-4bit", 6 * 10**9, revision="475b9088d29754a3379866cf5aeb6b41acd313c2"); print(n, src); d.ensure_free_space(n, "models/build")'
+    (the downloader's own free-disk rule, 10% margin; run from the repo root)
+  -> expected_download_bytes 5179239349 source hub; free-disk check ok
+  hf download mlx-community/gemma-4-e4b-it-4bit --revision 475b9088d29754a3379866cf5aeb6b41acd313c2 \
+    --local-dir models/build/crosscheck-gemma-4-e4b-it-4bit
+  Then, for each of models/build/E4B-mlx-int4 and models/build/crosscheck-gemma-4-e4b-it-4bit: read
+  config.json "quantization", and count tensor names in the *.safetensors headers (safetensors.safe_open).
+
+Comparison (weight files = the *.safetensors only; directory = every file except .cache):
+                         ours (E4B-mlx-int4)        mlx-community
+  weight files bytes     4198925877                 5146800534
+  directory bytes        4231228066                 5179241512
+  quantization           group_size 64, bits 4,     group_size 64, bits 4,
+                         mode affine                mode affine (no per-layer overrides in either)
+  tensors                1355                       2770
+    language_model       1355                       1355
+    vision               0                          661
+    audio                0                          754
+  language_model tensor names, shapes and dtypes: identical sets (1355 of 1355).
+  Weight files differ by 947874657 B (0.95 GB). Reading: the same 4-bit affine quantization of the same language
+  model; the mlx-community build additionally ships the vision and audio towers, which our text-only ladder
+  rungs do not (ADR 0001). This file does not compare tensor values, only structure and sizes.
+
+Load check, pass/fail only (MLXRuntime().load(<dir>), generate "Reply with the single word: hello.", max 16
+tokens, temperature 0): mlx-community build -> 'hello.' (3 tokens); our E4B-mlx-int4 -> 'hello.' (3 tokens).
+No speed figure is recorded.

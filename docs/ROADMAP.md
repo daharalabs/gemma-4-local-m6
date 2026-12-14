@@ -20,12 +20,13 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S4 Runtime layer | #11 | Runtime base interface and fake runtime | done, PR #66 |
 | S4 Runtime layer | #12 | MLX runtime with lazy import | done, PR #67 |
 | S4 Runtime layer | #13 | llama.cpp runtime with stub-server tests | done, PR #69 |
-| S5 Quantization ladder | #14 | E4B multimodal conversion spike and ADR | todo |
-| S5 Quantization ladder | #15 | MLX converter | todo |
-| S5 Quantization ladder | #16 | GGUF converter | todo |
-| S5 Quantization ladder | #17 | Ladder orchestrator | todo |
-| S5 Quantization ladder | #18 | AWQ and GPTQ exports with faked dependencies | todo |
-| S5 Quantization ladder | #19 | Build real E4B rungs | todo |
+| S5 Quantization ladder | #14 | E4B multimodal conversion spike and ADR | done, PR #72 |
+| S5 Quantization ladder | #15 | MLX converter | done, PR #73 |
+| S5 Quantization ladder | #16 | GGUF converter | done, PR #74 |
+| S5 Quantization ladder | #17 | Ladder orchestrator | done, PR #76 |
+| S5 Quantization ladder | #18 | AWQ and GPTQ exports with faked dependencies | done, PR #75 |
+| S5 Quantization ladder | #19 | Build real E4B rungs | done, PR #77 |
+| S5 Quantization ladder | #78 | Labelled mlx-community E4B 4-bit cross-check (added in S5) | done, PR #79 |
 | S6 Bench + report + memory | #20 | Memory sampler and spill definition | todo |
 | S6 Bench + report + memory | #21 | Bench orchestration integration test | todo |
 | S6 Bench + report + memory | #22 | Fake-runtime e2e in CI | todo |
