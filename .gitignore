@@ -50,3 +50,6 @@ analysis/*.png
 .coverage.*
 htmlcov/
 coverage.xml
+
+# Local converter tooling (llama.cpp convert script checkout and its isolated venv, see docs/adr/0001)
+tools/
