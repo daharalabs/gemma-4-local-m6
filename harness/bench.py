@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import statistics
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -393,7 +394,11 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
     report = run_bench(args, runner)
     print(report.human_table())
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    report.write(args.out)  # raises if the envelope is incomplete
+    try:
+        report.write(args.out)  # raises if the envelope is incomplete
+    except ValueError as exc:  # NaN/inf: a run with no measurement is not written at all
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     print(f"\nwrote {args.out}")
     return 0
 
