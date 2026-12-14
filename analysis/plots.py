@@ -45,6 +45,16 @@ def _series_label(d: dict, run: dict) -> str:
     return f"{label} (synthetic)" if d.get("env", {}).get("runtime") == "fake" else label
 
 
+def _is_fake(d: dict) -> bool:
+    return d.get("env", {}).get("runtime") == "fake"
+
+
+def _tpot_label(d: dict, run: dict) -> str:
+    """model, quant_detail and (for a fake file) a third line marking it synthetic."""
+    label = f"{run.get('model', '?')}\n{run.get('quant_detail', '?')}"
+    return f"{label}\n(synthetic)" if _is_fake(d) else label
+
+
 def _metric(d: dict, name: str) -> float | None:
     for run in d.get("runs", []):
         if run["metric"] == name:
@@ -59,15 +69,21 @@ def plot_tpot_by_quant(data: list[dict], out_path: str) -> str | None:
         if tpot is None:
             continue
         run = next((r for r in d["runs"] if r["metric"] == "tpot_ms"), {})
-        labels.append(_series_label(d, run).replace(" ", "\n", 1))
+        labels.append(_tpot_label(d, run))
         values.append(tpot)
         errs.append(run.get("stdev") or 0.0)
     if not values:
         return None
+    synthetic = any(_is_fake(d) for d in data)
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.bar(labels, values, yerr=errs, capsize=4, color="#4C72B0")
-    ax.set_ylabel("ms / output token (measured, lower is better)")
-    ax.set_title("Time per output token by quant rung")
+    ax.set_ylabel(
+        "ms / output token (lower is better)" if synthetic
+        else "ms / output token (measured, lower is better)"
+    )
+    ax.set_title(
+        "Time per output token by quant rung" + (" - SYNTHETIC (fake runtime)" if synthetic else "")
+    )
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -100,7 +116,11 @@ def plot_tps_vs_ceiling(data: list[dict], out_path: str) -> str | None:
     ax.set_xticks(list(x))
     ax.set_xticklabels(labels, rotation=20, ha="right")
     ax.set_ylabel("tokens / sec")
-    ax.set_title("Measured throughput against the bandwidth roofline")
+    synthetic = any(_is_fake(d) for d in data)
+    ax.set_title(
+        "Throughput against the bandwidth roofline"
+        + (" - SYNTHETIC (fake runtime)" if synthetic else " (measured vs derived)")
+    )
     ax.legend()
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
@@ -147,7 +167,10 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
 
     ax.set_xlabel("output tokens (millions)")
     ax.set_ylabel("total cost ($)")
-    ax.set_title("Cost crossover: local vs API (dotted = break-even)")
+    note = f"power: {cost.get('power_source', 'unknown')}"
+    if _is_fake(d):
+        note = "SYNTHETIC (fake runtime); " + note
+    ax.set_title(f"Cost crossover: local vs API (dotted = break-even)\n{note}", fontsize=10)
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)

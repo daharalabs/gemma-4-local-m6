@@ -19,5 +19,6 @@ def test_the_test_job_installs_the_analysis_extra():
     assert installs == [".[analysis,dev]"], installs
 
 
-def test_the_mlx_extra_is_never_installed_by_any_job():
-    assert not re.search(r"\.\[[^\]]*mlx", CI)
+def test_nothing_filters_the_e2e_out_of_the_ci_run():
+    runs = re.findall(r"- run: (pytest[^\n]*)", _test_job())
+    assert runs == ["pytest --cov --cov-report=term-missing"], runs  # no -m, --ignore or -k

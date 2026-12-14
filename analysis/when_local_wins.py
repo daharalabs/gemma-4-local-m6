@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 KNOWN_SCHEMAS = {"1.2"}  # results/SCHEMA.md; older files lack the observed/protocol blocks
 
@@ -41,16 +42,23 @@ def _memory_lines(data: dict) -> list[str]:
         return [*lines, ""]
     rss = mem.get("peak_rss_gb")
     metal = mem.get("metal_peak_gb")
-    spilled = "yes" if mem.get("spilled") else "no"
+    spilled = {True: "yes", False: "no"}.get(mem.get("spilled"), "unknown")
     parts = [f"peak RSS {'-' if rss is None else f'{rss} GB'} ({mem.get('rss_scope')})"]
     if metal is not None:
         parts.append(f"Metal peak {metal} GB")
-    parts.append(f"swap increase {mem.get('swap_increase_gb')} GB")
+    parts.append(f"swap increase {_fmt(mem.get('swap_increase_gb'), '', ' GB')}")
     lines.append(f"  Observed: {', '.join(parts)}; spilled: {spilled}.")
     lines.append(
-        "  Spill means swap grew past the recorded tolerance "
-        f"({mem.get('swap_tolerance_gb')} GB) or memory pressure rose; it is not 'RSS above RAM'."
+        "  Spill means swap grew past a recorded tolerance "
+        f"({_fmt(mem.get('swap_tolerance_gb'), '', ' GB')}, provisional) or memory pressure "
+        "rose from normal; it is not 'RSS above RAM'."
     )
+    start, peak = mem.get("pressure_start"), mem.get("pressure_peak")
+    if start is None:
+        lines.append("  Memory pressure was not readable, so only the swap signal applies.")
+    else:
+        note = "" if start == 1 else " (it started above normal, so a pressure rise cannot show)"
+        lines.append(f"  Pressure level {start} at the start, {peak} at the peak{note}.")
     if mem.get("rss_scope") == "client-only":
         lines.append(
             "  The RSS is the benchmark client's, not the model's footprint: the model lives "
@@ -172,7 +180,11 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     with open(args.results) as f:
         data = json.load(f)
-    print(verdict(data))
+    try:
+        print(verdict(data))
+    except ValueError as exc:  # an unknown schema_version: a message, not a traceback
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

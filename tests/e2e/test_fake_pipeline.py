@@ -44,8 +44,10 @@ def test_bench_verdict_and_plots_run_end_to_end(tmp_path, capsys):
     assert when_local_wins.main(["--results", str(results)]) == 0
     text = capsys.readouterr().out
     assert text.splitlines()[0] == "SYNTHETIC RESULT (runtime 'fake'): not a measurement."
+    lines = text.splitlines()
     for section in ("Latency", "Privacy", "Cost", "Memory", "Efficiency"):
-        assert section in text
+        assert section in lines
+    assert "Observed: peak RSS" in text and "spilled:" in text  # the memory section has content
 
     figures = tmp_path / "figures"
     assert plots.main([str(results), "--out-dir", str(figures)]) == 0

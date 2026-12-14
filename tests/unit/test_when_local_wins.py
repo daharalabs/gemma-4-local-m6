@@ -31,10 +31,11 @@ def _data() -> dict:
     }
 
 
-def test_a_normal_file_has_the_four_sections_and_no_banner():
+def test_a_normal_file_has_the_five_sections_as_header_lines_and_no_banner():
     text = verdict(_data())
+    lines = text.splitlines()
     for section in ("Latency", "Privacy", "Cost", "Memory", "Efficiency"):
-        assert section in text
+        assert section in lines
     assert not text.startswith("SYNTHETIC")
     assert "(50% of the ceiling" in text
 
@@ -122,3 +123,39 @@ def test_main_prints_the_verdict(tmp_path, capsys):
     path.write_text(json.dumps(copy.deepcopy(_data())))
     assert main(["--results", str(path)]) == 0
     assert "When does local win" in capsys.readouterr().out
+
+
+def test_main_prints_a_message_and_returns_2_for_an_unknown_schema(tmp_path, capsys):
+    d = _data()
+    d["schema_version"] = "0.1"
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps(d))
+    assert main(["--results", str(path)]) == 2
+    cap = capsys.readouterr()
+    assert "schema_version" in cap.err and cap.out == ""
+
+
+def test_missing_or_null_memory_fields_do_not_fail_open():
+    d = _data()
+    mem = d["observed"]["memory"]
+    del mem["spilled"]
+    mem["swap_increase_gb"] = None
+    mem["swap_tolerance_gb"] = None
+    text = verdict(d)
+    assert "spilled: unknown" in text and "None" not in text.split("Memory")[1].split("Privacy")[0]
+
+
+def test_pressure_readings_and_their_limits_are_shown():
+    d = _data()
+    d["observed"]["memory"].update(pressure_start=1, pressure_peak=2, spilled=True,
+                                   swap_increase_gb=0.0)
+    text = verdict(d)
+    assert "Pressure level 1 at the start, 2 at the peak." in text
+    d["observed"]["memory"].update(pressure_start=2, pressure_peak=4)
+    assert "started above normal" in verdict(d)
+    d["observed"]["memory"].update(pressure_start=None, pressure_peak=None)
+    assert "not readable, so only the swap signal applies" in verdict(d)
+
+
+def test_the_tolerance_is_called_provisional():
+    assert "provisional" in verdict(_data())
