@@ -9,6 +9,11 @@ cached by ``hf auth login``. Nothing here reads ``.env`` and no token is stored 
 The Gemma 4 repos are not gated (FACTS [C22]), so a token is optional for them; a repo that
 is gated gets a clear "accept the license at <url>" message, not a traceback.
 
+Exit codes: 0 ok; 1 ``--check`` found no reachable id for E4B; 2 not enough free disk (also
+argparse usage errors); 3 no reachable repo id; 4 gated repo; 5 ``--verify`` found missing or
+truncated files; 6 ``--verify`` could not reach the hub. ``--check`` and ``--verify`` exclude
+each other.
+
 A registry entry with ``verified: false`` has an id that was not read from a source; this
 script prints a warning and asks you to confirm it. ``python -m models.download --check``
 probes every id on the hub (read-only) and lists any fallback it would use.
@@ -339,11 +344,26 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
+    if args.check and args.verify:
+        p.error("--check and --verify are mutually exclusive")
+
     if args.check:
         return _check_all(reg)
 
     if args.verify:
-        r = verify_local(args.variant, model_dir=args.model_dir, revision=args.revision)
+        print_token_note()
+        try:
+            r = verify_local(args.variant, model_dir=args.model_dir, revision=args.revision)
+        except RepoUnavailableError as e:
+            print(f"[error] {e}", file=sys.stderr)
+            return 3
+        except GatedAccessError as e:
+            print(f"[error] {e}", file=sys.stderr)
+            return 4
+        except Exception as e:  # noqa: BLE001 - offline or hub failure: say so, not a traceback
+            print(f"[error] could not read the hub's file list: {type(e).__name__}: {e}",
+                  file=sys.stderr)
+            return 6
         print(f"{args.variant}: {'ok' if r.ok else 'NOT ok'}  local {r.local_bytes} B, "
               f"hub lists {r.expected_bytes} B")
         for name in r.missing_files:

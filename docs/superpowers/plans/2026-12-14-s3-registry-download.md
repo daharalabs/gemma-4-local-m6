@@ -72,13 +72,13 @@
 
 **Interfaces:**
 - Consumes: `expected_download_bytes`, `download`.
-- Produces: `verify_local(variant, model_dir=None, revision=None, repo_id=None, api=None, token=None) -> VerifyResult(ok, local_bytes, expected_bytes, missing_files, extra_files)`; CLI `--verify`.
+- Produces: `verify_local(variant, model_dir=None, revision=None, repo_id=None, api=None, token=None) -> VerifyResult(ok, local_bytes, expected_bytes, missing_files, mismatched_files)` (ruling: extra local files are ignored, truncated files are reported instead); CLI `--verify` (exit 0 ok, 5 missing or truncated, 3/4 repo unreachable or gated, 6 hub unreachable).
 
 - [ ] Write unit tests for `verify_local` with a temp dir and a fake hub: complete → ok; a file missing → listed; a truncated file (size mismatch) → not ok. Expect FAIL, implement, expect PASS.
 - [ ] Write a unit test that a missing `chat_template.jinja` makes `verify_local` fail.
 - [ ] Write the `hardware` test that runs `verify_local("E4B")` against the real local copy (skipped in CI by the default `-m 'not hardware'`).
 - [ ] PR 1 of this task: open its own issue, code and tests, `feat(models): verify local weights against hub metadata`, `Closes #<new>`. Review loop as usual.
-- [ ] Real run (Sourav's disk, after the disk check passes): `python -m models.download --variant E4B`, then `python -m models.download --variant E4B --verify`, then `pytest -m hardware tests/hardware/test_e4b_weights.py`. Confirm `git status` shows no weights. Save the `--verify` output and the exact commands to `results/s3-e4b-download.txt` (committed in the last PR) as the [MEASURE] evidence; the PR body links it. The 10% margin and the E4B-only `--check` exit rule are recorded as rulings in HANDOFF.
+- [ ] Real run (Sourav's disk, after the disk check passes): `python -m models.download --variant E4B`, then `python -m models.download --variant E4B --verify`, then `pytest -m hardware tests/integration/test_e4b_weights.py`. Confirm `git status` shows no weights. Save the `--verify` output and the exact commands to `results/s3-e4b-download.txt` (committed in the last PR) as the [MEASURE] evidence; the PR body links it. The 10% margin and the E4B-only `--check` exit rule are recorded as rulings in HANDOFF.
 - [ ] Last PR (`docs: S3 handoff`, `Closes #10`): update `docs/HANDOFF.md` (State: S3 complete, next S4 issue #11; new gotchas) and `docs/ROADMAP.md` (#8-#10 done with PR numbers). Stop. Do not start S4.
 
 ## Self-review notes
