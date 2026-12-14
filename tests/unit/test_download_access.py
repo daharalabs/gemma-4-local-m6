@@ -159,3 +159,73 @@ def test_no_token_note_names_real_options_when_absent(monkeypatch, capsys):
     dl.print_token_note()
     err = capsys.readouterr().err
     assert "hf auth login" in err and "HF_TOKEN" in err and ".env" not in err
+
+
+def test_download_wraps_gated_error_from_downloader(monkeypatch, tmp_path):
+    monkeypatch.setattr(dl, "get_variant", lambda n: _variant("x/p"))
+    monkeypatch.setattr(dl, "_token", lambda: "t")
+
+    def boom(**_):
+        raise _exc(GatedRepoError)
+
+    with pytest.raises(dl.GatedAccessError) as ei:
+        dl.download("E4B", model_dir=str(tmp_path), api=FakeApi({"x/p": None}), downloader=boom)
+    assert "https://huggingface.co/x/p" in str(ei.value)
+
+
+def test_download_passes_allow_patterns_and_token(monkeypatch, tmp_path):
+    monkeypatch.setattr(dl, "get_variant", lambda n: _variant("x/p"))
+    monkeypatch.setattr(dl, "_token", lambda: "t")
+    seen = {}
+
+    def fake(**kw):
+        seen.update(kw)
+        return kw["local_dir"]
+
+    dl.download("E4B", model_dir=str(tmp_path), api=FakeApi({"x/p": None}), downloader=fake)
+    assert seen["allow_patterns"] == dl.ALLOW_PATTERNS
+    assert seen["repo_id"] == "x/p" and seen["token"] == "t"
+
+
+def test_main_returns_4_when_downloader_hits_gated(monkeypatch, tmp_path):
+    import huggingface_hub
+
+    monkeypatch.setattr(dl, "get_variant", lambda n: _variant("x/p"))
+    monkeypatch.setattr(dl, "load_registry", lambda: {"variants": {"E4B": _variant("x/p")}})
+    monkeypatch.setattr(dl, "_make_api", lambda: FakeApi({"x/p": None}))
+    monkeypatch.setattr(dl, "_token", lambda: "t")
+
+    def boom(**_):
+        raise _exc(GatedRepoError)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", boom)
+    assert dl.main(["--variant", "E4B", "--model-dir", str(tmp_path)]) == 4
+
+
+def test_check_access_model_info_failure_is_an_error_status():
+    class Flaky(FakeApi):
+        def model_info(self, *a, **k):
+            raise RuntimeError("rate limited")
+
+    r = dl.check_access("a/b", api=Flaky({"a/b": None}))
+    assert r.status == "error" and "rate limited" in r.detail
+
+
+def test_check_all_gated_mandatory_exits_1_and_gated_stretch_exits_0(monkeypatch, capsys):
+    reg = {"variants": {"E4B": _variant("x/e4b"), "31B": _variant("x/big")}}
+    monkeypatch.setattr(dl, "get_variant", lambda n: reg["variants"][n])
+    monkeypatch.setattr(dl, "_token", lambda: "t")
+    gated_big = FakeApi({"x/e4b": None, "x/big": _exc(GatedRepoError)})
+    assert dl._check_all(reg, api=gated_big) == 0
+    out = capsys.readouterr().out
+    assert "31B" in out and "gated" in out and "31B: gated" not in out
+    gated_e4b = FakeApi({"x/e4b": _exc(GatedRepoError), "x/big": None})
+    assert dl._check_all(reg, api=gated_e4b) == 1
+
+
+def test_gated_primary_does_not_try_fallbacks(monkeypatch):
+    monkeypatch.setattr(dl, "get_variant", lambda n: _variant("x/p", fallbacks=["x/other"]))
+    api = FakeApi({"x/p": _exc(GatedRepoError), "x/other": None})
+    with pytest.raises(dl.GatedAccessError):
+        dl.resolve_repo_id("E4B", api=api)
+    assert api.calls == ["x/p"]

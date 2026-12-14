@@ -79,6 +79,7 @@ def check_access(repo_id: str, api=None, token: str | None = None) -> AccessResu
     api = api or _make_api()
     try:
         api.auth_check(repo_id, token=token)
+        info = api.model_info(repo_id, token=token)
     except GatedRepoError:  # a subclass of RepositoryNotFoundError: test it first
         return AccessResult(
             repo_id, "gated",
@@ -88,7 +89,6 @@ def check_access(repo_id: str, api=None, token: str | None = None) -> AccessResu
         return AccessResult(repo_id, "not_found", "repo not found or not authorized")
     except Exception as e:  # noqa: BLE001 - report any hub/network failure verbatim
         return AccessResult(repo_id, "error", f"{type(e).__name__}: {e}")
-    info = api.model_info(repo_id, token=token)
     licenses = [t for t in getattr(info, "tags", []) if str(t).startswith("license:")]
     return AccessResult(
         repo_id, "ok", f"gated={info.gated} {' '.join(licenses)}".strip(), bool(info.gated)
@@ -110,7 +110,7 @@ def resolve_repo_id(
                 print(f"[note] {variant}: using fallback {repo_id} "
                       f"({candidates[0]} unavailable)", file=sys.stderr)
             return repo_id, results
-        if r.status == "gated":
+        if r.status == "gated":  # gated is a permission problem: a fallback id would not fix it
             raise GatedAccessError(f"{variant}: {r.detail}")
     tried = "; ".join(f"{r.repo_id} -> {r.status} ({r.detail})" for r in results)
     raise RepoUnavailableError(f"{variant}: no reachable repo id. Tried: {tried}")
@@ -199,7 +199,8 @@ def _check_all(reg: dict, api=None) -> int:
             mandatory_ok |= name == MANDATORY_VARIANT
         except (RepoUnavailableError, GatedAccessError) as e:
             status = "gated" if isinstance(e, GatedAccessError) else "not_found"
-            print(f"  {name:<8} {get_variant(name)['repo_id']:<28} {status}  {e}")
+            detail = str(e).removeprefix(f"{name}: ")
+            print(f"  {name:<8} {get_variant(name)['repo_id']:<28} {status}  {detail}")
     return 0 if mandatory_ok else 1
 
 

@@ -43,14 +43,17 @@ def test_moe_variant_expert_config_matches_facts():
 
 
 def test_every_verified_id_is_cited_in_facts():
-    # Honesty: verified: true needs a hub read cited in FACTS ([C2] or [C22]).
-    import os
+    # Honesty: verified: true needs a hub read cited in a FACTS [C2] or [C22] line.
+    import re
+    from pathlib import Path
 
-    facts = open(os.path.join(os.path.dirname(__file__), "..", "..", "FACTS.md")).read()
-    reg = load_registry()
-    for name, spec in reg["variants"].items():
+    facts = (Path(__file__).parents[2] / "FACTS.md").read_text(encoding="utf-8")
+    cited = "\n".join(re.findall(r"^- \[C22?\] .*$", facts, flags=re.M))
+    c22 = re.search(r"^- \[C22\] .*$", facts, flags=re.M)
+    assert c22 and "gated=False" in c22.group(0), "FACTS [C22] must record the gated state"
+    for name, spec in load_registry()["variants"].items():
         if spec["verified"]:
-            assert spec["repo_id"] in facts, f"{name}: {spec['repo_id']} is not cited in FACTS.md"
+            assert spec["repo_id"] in cited, f"{name}: {spec['repo_id']} not cited in [C2]/[C22]"
 
 
 def test_bytes_per_param_ladder():

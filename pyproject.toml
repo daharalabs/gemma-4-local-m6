@@ -25,7 +25,7 @@ dependencies = [
     "numpy>=1.26",
     "psutil>=5.9",
     "requests>=2.31",
-    "huggingface_hub>=1.0",
+    "huggingface_hub>=0.34",
 ]
 
 [project.optional-dependencies]
@@ -74,6 +74,6 @@ select = ["E", "F", "I", "UP", "B"]
 source = ["harness", "models", "quantize", "analysis"]
 
 [tool.coverage.report]
-# The measured baseline (14.63% when measured at baseline import) floored to an int; ratchet up as tests are added.
-fail_under = 38
+# The measured baseline (measured at baseline, see the ratchet rule in CLAUDE.md) floored to an int; ratchet up as tests are added.
+fail_under = 39
 exclude_also = ["pragma: no cover"]
