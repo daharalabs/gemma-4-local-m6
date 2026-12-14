@@ -20,6 +20,7 @@ is missing, ``harness/report.py`` refuses to write the file.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import statistics
@@ -30,10 +31,10 @@ from models import get_variant
 
 from .concurrency import find_max_users
 from .cost import compute_crossover
-from .hardware import BandwidthUnknownError, detect_hardware, resolve_bandwidth, sysctl
-from .memory import MemorySampler
+from .hardware import BandwidthUnknownError, resolve_bandwidth, sysctl
+from .memory import MemorySampler, memory_limit, metal_read, metal_reset
 from .power import PowerSampler
-from .references import BYTES_PER_PARAM, REFERENCE_UNIFIED_MEMORY_GB
+from .references import BYTES_PER_PARAM
 from .report import Env, Report, Run, capture_env
 from .roofline import kv_cache_bytes, roofline, weight_memory_gb
 from .runtimes import load_runtime
@@ -41,8 +42,8 @@ from .runtimes import load_runtime
 
 @dataclass
 class Aggregate:
-    mean: float
-    stdev: float
+    value: float  # the median over iterations (design §9: the headline is the median)
+    stdev: float  # sample standard deviation
     n: int
 
 
@@ -51,7 +52,7 @@ def _agg(values: list[float]) -> Aggregate:
     if not clean:
         return Aggregate(float("nan"), 0.0, 0)
     return Aggregate(
-        mean=statistics.fmean(clean),
+        value=statistics.median(clean),
         stdev=statistics.stdev(clean) if len(clean) > 1 else 0.0,
         n=len(clean),
     )
@@ -82,23 +83,26 @@ def _read_config_dims(model_path: str) -> tuple[int, int, int] | None:
     return None
 
 
-def _memory_limit_gb(arg: float | None, runner=sysctl) -> float:
-    """The spill line: an explicit what-if value, else the detected unified memory."""
-    if arg is not None:
-        return arg
-    detected = detect_hardware(runner).memory_gb
-    return float(detected if detected is not None else REFERENCE_UNIFIED_MEMORY_GB)
-
-
-def run_bench(args: argparse.Namespace) -> Report:
+def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
     spec = get_variant(args.variant)
     params_b = spec["params_total_b"]
 
     # Refuse before the long measurement if the roofline would have no bandwidth.
     try:
-        resolve_bandwidth(args.bandwidth_gb_s)
+        resolve_bandwidth(args.bandwidth_gb_s, runner)
     except BandwidthUnknownError as exc:
         raise SystemExit(str(exc)) from exc
+
+    server_pid = getattr(args, "server_pid", None)
+    if server_pid is not None and (
+        not (args.runtime.lower().startswith("llama") or args.runtime == "gguf")
+        or args.spawn_server
+    ):
+        raise SystemExit(
+            "--server-pid is only for an already running llama-server "
+            "(--runtime llamacpp without --spawn-server); the sampler would otherwise "
+            "measure the wrong process"
+        )
 
     # Build the runtime.
     if args.runtime.lower() == "fake":
@@ -115,52 +119,83 @@ def run_bench(args: argparse.Namespace) -> Report:
         runtime = load_runtime("mlx")
 
     try:
-        return _measure(args, spec, params_b, runtime)
+        return _measure(args, spec, params_b, runtime, runner)
     finally:
         runtime.close()  # also on a failed envelope check, so a spawned server never leaks
 
 
-def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> Report:
-    # Cold start: loading weights off disk into (unified) memory, timed once. Read the
-    # property, not load()'s return value: attaching to a running server measures nothing
-    # (None), and a health-check time must not be reported as a cold start.
-    runtime.load(args.model)
-    cold_start_s = runtime.cold_start_seconds
+def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime, runner=sysctl):
+    # Validate the envelope BEFORE the long run: an unknown runtime version or a missing
+    # bandwidth must fail now, not after minutes of measuring.
+    env: Env = capture_env(
+        runtime=runtime.name,
+        runtime_version=runtime.version(),
+        power_source=None,
+        bandwidth_override=args.bandwidth_gb_s,
+        runner=runner,
+    )
+    env.validate(require_bandwidth=True)
+    bandwidth = env.memory_bandwidth_gb_s
 
-    # Warm the pipeline once (not recorded), then measure `iters` generations.
-    runtime.generate("Warm up.", max_tokens=8, temperature=0.0)
+    limit_gb, total_gb, limit_source = memory_limit(args.memory_limit_gb, runner)
+    server_pid = getattr(args, "server_pid", None)
+    # RSS must be the process that holds the model. A spawned llama-server is a child that
+    # appears only inside load(), so pids are re-read at every sample.
+    client_only = (
+        runtime.name == "llama.cpp" and not args.spawn_server and not server_pid
+    )
+    is_mlx = runtime.name == "mlx-lm"
+    mem = MemorySampler(
+        pids_fn=lambda: [*runtime.memory_pids(), *([server_pid] if server_pid else [])],
+        limit_gb=limit_gb,
+        limit_source=limit_source,
+        memory_total_gb=total_gb,
+        rss_scope="client-only" if client_only else "process-tree",
+        metal_reset=metal_reset if is_mlx else None,
+        metal_read=metal_read if is_mlx else None,
+    )
 
     tpots: list[float] = []
     ttfts: list[float] = []
     tpss: list[float] = []
+    generated: list[int] = []
     first_raw: list[float] | None = None
 
-    limit_gb = _memory_limit_gb(args.memory_limit_gb)
-    with PowerSampler() as power, MemorySampler(limit_gb=limit_gb) as mem:
-        for _ in range(args.iters):
-            res = runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
-            tpots.append(res.tpot_ms(warmup=args.warmup))
-            ttfts.append(res.ttft_ms)
-            tpss.append(res.tokens_per_sec(warmup=args.warmup))
-            if first_raw is None:
-                first_raw = res.per_token_ms
+    with mem:  # load, warm-up, iterations and the ramp: any swap or pressure there counts
+        # Cold start: loading weights off disk into (unified) memory, timed once. Read the
+        # property, not load()'s return value: attaching to a running server measures nothing
+        # (None), and a health-check time must not be reported as a cold start.
+        runtime.load(args.model)
+        cold_start_s = runtime.cold_start_seconds
+
+        # One warm-up generation with the measured shape (not recorded), then `iters` runs.
+        runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
+
+        with PowerSampler() as power:
+            for _ in range(args.iters):
+                res = runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
+                tpots.append(res.tpot_ms(warmup=args.warmup))
+                ttfts.append(res.ttft_ms)
+                tpss.append(res.tokens_per_sec(warmup=args.warmup))
+                generated.append(res.generated_tokens)
+                if first_raw is None:
+                    first_raw = res.per_token_ms
+
+        conc = None
+        if args.concurrency:  # the ramp is where KV growth happens, so it is sampled too
+            conc = find_max_users(
+                request=lambda: runtime.generate(args.prompt, max_tokens=args.max_tokens),
+                budget_ms=args.budget_ms,
+                warmup=args.warmup,
+            )
 
     power_reading = power.reading()
     mem_reading = mem.reading()
+    env.power_source = power_reading.source if power_reading.avg_watts is not None else None
 
     tpot = _agg(tpots)
     ttft = _agg(ttfts)
     tps = _agg(tpss)
-
-    # Build the report with the reproducibility envelope.
-    env: Env = capture_env(
-        runtime=runtime.name,
-        runtime_version=runtime.version(),
-        power_source=power_reading.source if power_reading.avg_watts is not None else None,
-        bandwidth_override=args.bandwidth_gb_s,
-    )
-    env.validate(require_bandwidth=True)
-    bandwidth = env.memory_bandwidth_gb_s
 
     report = Report(env=env)
     common = dict(
@@ -171,28 +206,40 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> 
         runtime=runtime.name,
         context_len=args.context,
     )
-    report.add_run(Run(**common, metric="tpot_ms", value=round(tpot.mean, 3),
-                       stdev=round(tpot.stdev, 3), n_iters=tpot.n, raw_timings=first_raw))
-    report.add_run(Run(**common, metric="ttft_ms", value=round(ttft.mean, 3),
-                       stdev=round(ttft.stdev, 3), n_iters=ttft.n))
-    report.add_run(Run(**common, metric="tokens_per_sec", value=round(tps.mean, 3),
-                       stdev=round(tps.stdev, 3), n_iters=tps.n))
+
+    def timing_run(metric: str, agg: Aggregate, values: list[float], **extra) -> Run:
+        return Run(
+            **common, metric=metric, value=round(agg.value, 3), stdev=round(agg.stdev, 3),
+            n_iters=agg.n, iterations=[round(v, 3) for v in values], **extra,
+        )
+
+    report.add_run(timing_run("tpot_ms", tpot, tpots, raw_timings=first_raw))
+    report.add_run(timing_run("ttft_ms", ttft, ttfts))
+    report.add_run(timing_run("tokens_per_sec", tps, tpss))
     if cold_start_s is not None:  # a measured 0.0 is kept; only "not measured" is omitted
         report.add_run(
             Run(**common, metric="cold_start_s", value=round(cold_start_s, 3), n_iters=1)
         )
-    report.add_run(Run(**common, metric="peak_rss_gb", value=mem_reading.peak_rss_gb, n_iters=1))
-
-    # Optional concurrency ramp (meaningful against the batching server path).
-    if args.concurrency:
-        conc = find_max_users(
-            request=lambda: runtime.generate(args.prompt, max_tokens=args.max_tokens),
-            budget_ms=args.budget_ms,
-            warmup=args.warmup,
+    if mem_reading.rss_scope == "process-tree":  # a client-only or unreadable RSS is not a run
+        report.add_run(
+            Run(**common, metric="peak_rss_gb", value=mem_reading.peak_rss_gb, n_iters=1)
         )
+    if conc is not None:
         report.add_run(Run(**common, metric="max_concurrent_users",
                            value=float(conc.max_users_within_budget), n_iters=1))
         report.derived["concurrency"] = conc.as_dict()
+
+    report.observed = {"label": "MEASURE", "memory": mem_reading.as_dict()}
+    report.protocol = {
+        "prompt_sha256": hashlib.sha256(args.prompt.encode()).hexdigest(),
+        "max_tokens": args.max_tokens,
+        "iters": args.iters,
+        "warmup_generations": 1,
+        "warmup_max_tokens": args.max_tokens,
+        "tpot_drop_leading_tokens": args.warmup,
+        "context_len": args.context,
+        "generated_tokens": generated,
+    }
 
     # Derived: the roofline ceiling. The read-bound rate uses the bytes read per token,
     # which for a Mixture-of-Experts model is the ACTIVE parameters, not the total
@@ -216,18 +263,12 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> 
 
     report.derived["roofline"] = {**rl.as_dict(), "basis": rl_note}
     report.derived["weight_memory_gb"] = round(weight_memory_gb(params_b, args.quant), 3)
-    report.derived["memory"] = {
-        "peak_rss_gb": mem_reading.peak_rss_gb,
-        "limit_gb": mem_reading.limit_gb,
-        "spilled": mem_reading.spilled,
-        "headroom_gb": mem_reading.headroom_gb,
-    }
 
     # Derived: the cost crossover, only if we have a power figure (measured or passed).
     watts = power_reading.avg_watts if power_reading.avg_watts is not None else args.power_watts
-    if watts and tps.mean == tps.mean and tps.mean > 0:
+    if watts and tps.value == tps.value and tps.value > 0:
         crossover = compute_crossover(
-            tokens_per_sec=tps.mean,
+            tokens_per_sec=tps.value,
             power_watts=watts,
             electricity_rate_per_kwh=args.electricity_rate,
             machine_cost_usd=args.machine_cost,
@@ -249,7 +290,7 @@ def _under_results(out: str) -> bool:
     return target == results or target.startswith(results + os.sep)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, runner=sysctl) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -278,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--max-tokens", type=int, default=128)
     p.add_argument(
-        "--iters", type=int, default=5, help="Generations to average over (variance is reported)."
+        "--iters", type=int, default=5,
+        help="Measured generations per run (the headline is their median; stdev is reported).",
     )
     p.add_argument(
         "--warmup", type=int, default=1, help="Leading tokens dropped from the TPOT median."
@@ -288,8 +330,9 @@ def main(argv: list[str] | None = None) -> int:
         "--memory-limit-gb",
         type=float,
         default=None,
-        help="The spill line in GB (default: the detected unified memory). "
-        "Pass a smaller number for a what-if on a smaller machine.",
+        help="A what-if memory limit in decimal GB (default: the detected unified memory). "
+        "It changes limit/headroom/over_limit in the report, never 'spilled': spill is an "
+        "observed swap increase or pressure rise, not a comparison with a size.",
     )
     p.add_argument(
         "--bandwidth-gb-s",
@@ -331,6 +374,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Spawn llama-server from --model (a .gguf file).",
     )
+    p.add_argument(
+        "--server-pid",
+        type=int,
+        default=None,
+        help="pid of an already running llama-server, so its memory is sampled "
+        "(otherwise an attached server's RSS is reported as 'client-only').",
+    )
     # output
     p.add_argument("--out", default="results/results.json", help="Where to write results.json.")
     args = p.parse_args(argv)
@@ -340,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
             "(pass --out <tmp path>), never into the evidence directory."
         )
 
-    report = run_bench(args)
+    report = run_bench(args, runner)
     print(report.human_table())
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     report.write(args.out)  # raises if the envelope is incomplete

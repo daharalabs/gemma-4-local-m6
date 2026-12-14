@@ -1,4 +1,4 @@
-"""bench.run_bench driven end to end by the FakeRuntime (no GPU, no powermetrics)."""
+"""bench.run_bench driven by the FakeRuntime (no GPU, no powermetrics; real MemorySampler)."""
 
 from __future__ import annotations
 
@@ -26,10 +26,7 @@ class _Sampler:
         return None
 
     def reading(self):
-        return SimpleNamespace(
-            source=None, avg_watts=None, peak_rss_gb=1.0, limit_gb=32.0, spilled=False,
-            headroom_gb=31.0,
-        )
+        return SimpleNamespace(source=None, avg_watts=None)
 
 
 def _args(**over) -> argparse.Namespace:
@@ -38,7 +35,7 @@ def _args(**over) -> argparse.Namespace:
         context=4096, prompt="hello world", max_tokens=5, iters=2, warmup=1,
         memory_limit_gb=32.0, bandwidth_gb_s=170, quant="four_bit", quant_detail="test",
         concurrency=False, budget_ms=50.0, electricity_rate=0.30, machine_cost=1999.0,
-        power_watts=None,
+        power_watts=None, server_pid=None,
     )
     for k, v in over.items():
         setattr(ns, k, v)
@@ -63,9 +60,9 @@ def patched(monkeypatch):
 
     monkeypatch.setattr(bench, "load_runtime", spy)
     monkeypatch.setattr(bench, "capture_env", env)
-    monkeypatch.setattr(bench, "resolve_bandwidth", lambda override: override or 170)
+    monkeypatch.setattr(bench, "resolve_bandwidth", lambda override, runner=None: override or 170)
+    # No powermetrics in tests; the memory sampler stays real.
     monkeypatch.setattr(bench, "PowerSampler", _Sampler)
-    monkeypatch.setattr(bench, "MemorySampler", _Sampler)
     return built
 
 
@@ -102,7 +99,7 @@ def test_runtime_is_closed_when_measuring_fails(patched, monkeypatch):
 @pytest.mark.parametrize("out", ["results/nested/x.json", "Results/x.json", "RESULTS/x.json"])
 def test_main_refuses_any_spelling_of_results(patched, monkeypatch, out):
     monkeypatch.chdir(Path(bench.__file__).resolve().parent.parent)
-    monkeypatch.setattr(bench, "run_bench", lambda a: pytest.fail("must refuse first"))
+    monkeypatch.setattr(bench, "run_bench", lambda a, r=None: pytest.fail("must refuse first"))
     base = ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170"]
     with pytest.raises(SystemExit, match="synthetic"):
         bench.main([*base, "--out", out])
@@ -110,7 +107,7 @@ def test_main_refuses_any_spelling_of_results(patched, monkeypatch, out):
 
 def test_main_refuses_the_fake_runtime_under_results(patched, monkeypatch):
     monkeypatch.chdir(Path(bench.__file__).resolve().parent.parent)
-    monkeypatch.setattr(bench, "run_bench", lambda a: pytest.fail("must refuse first"))
+    monkeypatch.setattr(bench, "run_bench", lambda a, r=None: pytest.fail("must refuse first"))
     base = ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170"]
     with pytest.raises(SystemExit, match="synthetic"):
         bench.main(base)  # default --out is results/results.json
@@ -162,3 +159,188 @@ def test_a_measured_zero_cold_start_is_kept(patched, monkeypatch):
     monkeypatch.setattr(bench, "load_runtime", zero)
     [run] = _cold_start_runs(bench.run_bench(_args()))
     assert run.value == 0.0
+
+
+# --- #20: observed memory, protocol, per-iteration values, early envelope -------------------
+
+GIB = 2**30
+RUNNER = {"machdep.cpu.brand_string": "Apple M6", "hw.memsize": str(32 * GIB)}.get
+
+
+class _Varying(FakeRuntime):
+    """A fake whose iterations differ: warm-up, then TPOT 10, 10 and 40 ms (median 10, mean 20)."""
+
+    def __init__(self):
+        super().__init__()
+        self.steps = iter([10.0, 10.0, 10.0, 40.0])
+
+    def generate(self, prompt, max_tokens=128, temperature=0.0):
+        step = next(self.steps)
+        res = super().generate(prompt, max_tokens, temperature)
+        res.per_token_ms = [step * 4, step, step, step, step][:max_tokens]
+        return res
+
+
+def test_the_headline_is_the_median_and_every_iteration_is_kept(patched, monkeypatch):
+    rt = _Varying()
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: rt)
+    report = bench.run_bench(_args(iters=3), RUNNER)
+    tpot = next(r for r in report.runs if r.metric == "tpot_ms")
+    assert tpot.value == 10.0 and tpot.iterations == [10.0, 10.0, 40.0]
+    assert tpot.n_iters == 3 and tpot.stdev == pytest.approx(17.321, abs=1e-3)
+
+
+def test_observed_memory_and_protocol_are_written_and_derived_has_no_memory(patched):
+    report = bench.run_bench(_args(), RUNNER)
+    mem = report.observed["memory"]
+    assert report.observed["label"] == "MEASURE" and "memory" not in report.derived
+    assert mem["rss_scope"] == "process-tree" and isinstance(mem["spilled"], bool)
+    assert mem["limit_source"] == "what-if" and mem["limit_gb"] == 32.0  # _args passes 32.0
+    assert mem["memory_total_gb"] == pytest.approx(34.36, abs=1e-3)
+    proto = report.protocol
+    import hashlib
+
+    assert proto["prompt_sha256"] == hashlib.sha256(b"hello world").hexdigest()
+    assert (proto["max_tokens"], proto["iters"], proto["warmup_generations"]) == (5, 2, 1)
+    assert proto["generated_tokens"] == [5, 5] and proto["warmup_max_tokens"] == 5
+
+
+def test_the_detected_limit_is_used_without_a_what_if(patched):
+    report = bench.run_bench(_args(memory_limit_gb=None), RUNNER)
+    mem = report.observed["memory"]
+    assert mem["limit_source"] == "detected"
+    assert mem["limit_gb"] == pytest.approx(34.36, abs=1e-3)
+
+
+def test_an_unreadable_memory_size_gives_null_not_32(patched):
+    no_mem = {"machdep.cpu.brand_string": "Apple M6"}.get
+    with pytest.warns(UserWarning, match="hw.memsize"):
+        report = bench.run_bench(_args(memory_limit_gb=None), no_mem)
+    mem = report.observed["memory"]
+    assert mem["limit_gb"] is None and mem["limit_source"] == "unavailable"
+    assert mem["headroom_gb"] is None
+
+
+def test_the_warm_up_uses_the_measured_shape(patched, monkeypatch):
+    seen = []
+    real = FakeRuntime.generate
+
+    def spy(self, prompt, max_tokens=128, temperature=0.0):
+        seen.append((prompt, max_tokens))
+        return real(self, prompt, max_tokens, temperature)
+
+    monkeypatch.setattr(FakeRuntime, "generate", spy)
+    bench.run_bench(_args(iters=3), RUNNER)
+    assert seen == [("hello world", 5)] * 4  # one warm-up plus three iterations
+
+
+def test_an_unknown_runtime_version_fails_before_the_model_is_loaded(monkeypatch):
+    loaded = []
+
+    class _Unversioned(FakeRuntime):
+        def version(self):
+            return "unknown"
+
+        def _load(self, model_path, **kwargs):
+            loaded.append(model_path)
+
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: _Unversioned())
+    monkeypatch.setattr(bench, "PowerSampler", _Sampler)
+    monkeypatch.setattr(bench, "resolve_bandwidth", lambda override, runner=None: 170)
+    with pytest.raises(Exception, match="runtime_version"):
+        bench.run_bench(_args(), RUNNER)
+    assert loaded == []  # the long part never started
+
+
+def test_an_attached_llama_server_is_reported_client_only(
+    patched, stub_llama_server, monkeypatch
+):
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    report = bench.run_bench(_args(runtime="llamacpp", llama_server_url=stub.url), RUNNER)
+    assert report.observed["memory"]["rss_scope"] == "client-only"
+    assert report.observed["memory"]["metal_peak_gb"] is None  # not an MLX run
+
+
+def test_an_attached_server_with_a_server_pid_is_sampled_as_a_process_tree(
+    patched, stub_llama_server, monkeypatch
+):
+    import os
+
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    args = _args(runtime="llamacpp", llama_server_url=stub.url, server_pid=os.getpid())
+    report = bench.run_bench(args, RUNNER)
+    mem = report.observed["memory"]
+    assert mem["rss_scope"] == "process-tree" and mem["peak_rss_gb"] > 0
+    assert any(r.metric == "peak_rss_gb" for r in report.runs)
+
+
+def test_a_client_only_rss_is_not_written_as_a_run_and_has_no_headroom(
+    patched, stub_llama_server, monkeypatch
+):
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    report = bench.run_bench(
+        _args(runtime="llamacpp", llama_server_url=stub.url, memory_limit_gb=None), RUNNER
+    )
+    mem = report.observed["memory"]
+    assert mem["rss_scope"] == "client-only"
+    assert (mem["headroom_gb"], mem["over_limit"]) == (None, None)
+    assert not any(r.metric == "peak_rss_gb" for r in report.runs)
+
+
+def test_an_unreadable_server_pid_is_reported_not_zero(patched, stub_llama_server, monkeypatch):
+    from harness.runtimes.llamacpp_runtime import LlamaCppRuntime
+
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.setattr(LlamaCppRuntime, "version", lambda self: "test-build")
+    stub = stub_llama_server()
+    args = _args(runtime="llamacpp", llama_server_url=stub.url, server_pid=2**22 + 777)
+    mem = bench.run_bench(args, RUNNER).observed["memory"]
+    assert mem["rss_scope"] == "unreadable" and mem["peak_rss_gb"] is None
+
+
+def test_metal_is_wired_only_for_the_mlx_runtime(patched, monkeypatch):
+    seen = []
+    monkeypatch.setattr(bench, "metal_reset", lambda: seen.append("reset"))
+    monkeypatch.setattr(bench, "metal_read", lambda: (3.0, 26.8))
+
+    class _FakeMlx(FakeRuntime):
+        name = "mlx-lm"
+
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: _FakeMlx())
+    mem = bench.run_bench(_args(runtime="mlx", memory_limit_gb=None), RUNNER).observed["memory"]
+    assert seen == ["reset"] and mem["metal_peak_gb"] == 3.0
+    assert mem["headroom_basis"] == "metal-recommended-working-set"
+    seen.clear()
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: FakeRuntime())
+    mem = bench.run_bench(_args(), RUNNER).observed["memory"]  # runtime "fake"
+    assert seen == [] and mem["metal_peak_gb"] is None
+
+
+def test_every_protocol_key_the_bench_writes_is_documented_in_the_schema(patched):
+    from pathlib import Path
+
+    schema = (Path(__file__).resolve().parents[2] / "results" / "SCHEMA.md").read_text()
+    report = bench.run_bench(_args(), RUNNER)
+    for key in report.protocol:
+        assert key in schema, f"protocol.{key} is not in SCHEMA.md"
+    for key in report.observed["memory"]:
+        assert f"`{key}`" in schema, f"observed.memory.{key} is not in SCHEMA.md"
+
+
+def test_server_pid_is_refused_for_any_runtime_but_an_attached_llama_server(patched):
+    with pytest.raises(SystemExit, match="--server-pid"):
+        bench.run_bench(_args(runtime="mlx", server_pid=123), RUNNER)
+    with pytest.raises(SystemExit, match="--server-pid"):
+        bench.run_bench(_args(runtime="llamacpp", spawn_server=True, server_pid=123), RUNNER)

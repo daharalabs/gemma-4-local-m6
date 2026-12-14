@@ -142,6 +142,8 @@ class LlamaCppRuntime(Runtime):
             "temperature": temperature,
             "stream": True,
             "stream_options": {"include_usage": True},
+            # TTFT must be a real prefill, not a prompt-cache hit from the warm-up generation.
+            "cache_prompt": False,
         }
         per_token_ms: list[float] = []
         pieces: list[str] = []
@@ -184,6 +186,10 @@ class LlamaCppRuntime(Runtime):
             generated_tokens=completion_tokens or len(per_token_ms),
             per_token_ms=per_token_ms,
         )
+
+    def memory_pids(self) -> list[int]:
+        proc = self._proc
+        return [proc.pid] if proc is not None and proc.poll() is None else []
 
     def close(self) -> None:
         proc, self._proc = self._proc, None  # clear first: close() is idempotent

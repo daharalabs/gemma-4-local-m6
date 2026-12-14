@@ -61,6 +61,7 @@ class _Proc:
         self.wait_times_out = wait_times_out
         self.terminated = self.killed = 0
         self.waits = 0
+        self.pid = 1
 
     def poll(self):
         return self._polls.pop(0) if len(self._polls) > 1 else self._polls[0]
@@ -150,6 +151,21 @@ def test_close_kills_a_child_that_ignores_terminate_then_is_a_no_op(monkeypatch)
     rt.close()
     rt.close()
     assert proc.terminated == 1 and proc.killed == 1
+
+
+def test_memory_pids_follows_the_spawned_process(monkeypatch):
+    proc = _Proc()
+    rt, _ = _spawn(monkeypatch, proc)
+    assert rt.memory_pids() == []  # nothing spawned yet: the pid appears only inside load()
+    rt.load("m.gguf")
+    proc.pid = 4242
+    assert rt.memory_pids() == [4242]
+    rt.close()
+    assert rt.memory_pids() == []
+
+
+def test_memory_pids_is_empty_for_an_attached_server():
+    assert LlamaCppRuntime().memory_pids() == []
 
 
 def test_close_without_a_spawned_process_is_a_no_op():

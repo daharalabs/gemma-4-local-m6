@@ -52,6 +52,7 @@ def test_generate_sends_the_openai_request_and_parses_the_stream(stub_llama_serv
     assert path == "/v1/chat/completions"
     assert body["stream"] is True
     assert body["stream_options"] == {"include_usage": True}
+    assert body["cache_prompt"] is False  # TTFT must be a real prefill
     assert body["max_tokens"] == 9 and body["temperature"] == 0.3
     assert body["messages"] == [{"role": "user", "content": "Say hi"}]
     assert res.text == "Hello world"

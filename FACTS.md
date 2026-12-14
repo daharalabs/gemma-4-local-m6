@@ -322,7 +322,7 @@ is pinned here. Downstream surfaces present them as "measure with the harness," 
 - **Sustained tokens/sec** — the headline decode rate, reported with its variance across runs,
   not a single lucky number.
 - **Memory ceiling** — peak resident memory during a run, and the context length / concurrency
-  at which it crosses the 32GB line and spills.
+  at which the run spills (an observed swap increase or memory-pressure rise, design §9).
 - **Max concurrent users before the latency budget breaks** — ramp batch/concurrency until p95
   TPOT exceeds a stated budget (e.g. 50 ms/token); report the last count that stayed under it.
 - **The crossover** — the local $/1M-token and the break-even token volume vs each API row in §7,

@@ -53,3 +53,6 @@ coverage.xml
 
 # Local converter tooling (llama.cpp convert script checkout and its isolated venv, see docs/adr/0001)
 tools/
+
+# A results temp file left behind by an interrupted write (see harness/report.py)
+results/*.tmp
