@@ -361,6 +361,8 @@ above the break-even volume, the API wins below it).
 
 - [C21] MacBook Pro 14-inch (M6) Technical Specifications, Apple — https://www.apple.com/macbook-pro/liquid-retina-xdr-display/specs/ (read 2026-12-14; the page shows no publication date)
 
+- [C22] Hugging Face Hub model metadata (`HfApi.auth_check` and `model_info`), read 2026-12-14 with `python -m models.download --check`: `google/gemma-4-E2B-it`, `google/gemma-4-E4B-it`, `google/gemma-4-12B-it`, `google/gemma-4-26B-A4B` and `google/gemma-4-31B-it` each exist, are reachable, report `gated=False` and carry the `license:apache-2.0` tag. A token is therefore optional for these repos.
+
 *Read dates: M6 hardware facts, API prices and the Gemma 4 lineup re-read 2026-12-14 (the Gemma 4
 figures were checked against the Hugging Face model card, because ai.google.dev now redirects the
 model card to a non-Google host that was not used); model and quantization facts otherwise as

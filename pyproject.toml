@@ -25,7 +25,7 @@ dependencies = [
     "numpy>=1.26",
     "psutil>=5.9",
     "requests>=2.31",
-    "huggingface_hub>=0.24",
+    "huggingface_hub>=1.0",
 ]
 
 [project.optional-dependencies]
@@ -75,5 +75,5 @@ source = ["harness", "models", "quantize", "analysis"]
 
 [tool.coverage.report]
 # The measured baseline (14.63% when measured at baseline import) floored to an int; ratchet up as tests are added.
-fail_under = 32
+fail_under = 38
 exclude_also = ["pragma: no cover"]

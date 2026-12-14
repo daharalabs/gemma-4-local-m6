@@ -1,13 +1,13 @@
 # The Gemma 4 lineup — the pinned registry.
 #
 # Every figure here mirrors FACTS.md §1 and is [PUBLISHED] from the Gemma 4 model
-# card [C1] and the 26B-A4B model repo [C2]. tests/test_registry.py checks this
+# card [C1] and the 26B-A4B model repo [C2]. tests/unit/test_registry.py checks this
 # file against those numbers, so the registry and FACTS.md cannot drift apart.
 #
-# repo_id note: only google/gemma-4-26B-A4B is citation-verified (FACTS [C2]). The
-# other four ids follow Google's Gemma-4 naming pattern and carry verified: false —
-# models/download.py warns and asks you to confirm the exact id on Hugging Face
-# before pulling, rather than us asserting an id we did not read from the source.
+# repo_id note: verified: true means the id was read from the Hugging Face hub with
+# `python -m models.download --check` and cited in FACTS (26B-A4B: [C2]; all five: [C22],
+# read 2026-12-14). A false entry makes models/download.py warn before pulling. An optional
+# fallback_repo_ids list holds ids the hub confirmed, tried in order if repo_id is unreachable.
 #
 # n_layers / n_kv_heads / head_dim are the fields the KV-cache math (FACTS §6)
 # needs. We pin only what FACTS pins (the 26B-A4B layer count); everything else is
@@ -32,7 +32,7 @@ reference_machine:
 variants:
   E2B:
     repo_id: google/gemma-4-E2B-it
-    verified: false
+    verified: true            # FACTS [C22]
     params_total_b: 5.1        # with embeddings
     params_effective_b: 2.3    # effective
     kind: dense
@@ -46,7 +46,7 @@ variants:
 
   E4B:
     repo_id: google/gemma-4-E4B-it
-    verified: false
+    verified: true            # FACTS [C22]
     params_total_b: 8.0        # with embeddings
     params_effective_b: 4.5    # effective
     kind: dense
@@ -60,7 +60,7 @@ variants:
 
   "12B":
     repo_id: google/gemma-4-12B-it
-    verified: false
+    verified: true            # FACTS [C22]
     params_total_b: 11.95
     params_effective_b: 11.95
     kind: dense
@@ -93,7 +93,7 @@ variants:
 
   "31B":
     repo_id: google/gemma-4-31B-it
-    verified: false
+    verified: true            # FACTS [C22]
     params_total_b: 30.7
     params_effective_b: 30.7
     kind: dense
