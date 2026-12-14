@@ -4,13 +4,13 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S5 complete; next: S6** (Bench + report + memory), first issue **#20** "Memory sampler and spill definition".
-Issues #20-#23 are S6; the full list is in `docs/ROADMAP.md`.
+**S6 complete; next: S7** (Concurrency, power, cost), first issue **#24** "Concurrency ramp".
+Issues #24-#27 are S7; the full list is in `docs/ROADMAP.md`.
 
-Merged in S5: PR #71 (the S5 plan, issue #70), PR #72 (#14: the conversion spike, `docs/adr/0001-e4b-conversion.md`,
-`results/s5-spike-evidence.txt`), PR #73 (#15: MLX converter tests), PR #74 (#16: GGUF converter tests), PR #75 (#18: AWQ/GPTQ
-fakes), PR #76 (#17: the ladder), PR #77 (#19: the six real E4B rungs, `results/s5-e4b-rungs.txt`), and the PR that carries this
-file (PR #79, issue #78: the approved mlx-community cross-check, `results/s5-mlx-community-cross-check.txt`). Earlier: S4 merged PRs #65, #66, #67 and #69 (#68 is an issue).
+Merged in S6: PR #81 (the S6 plan, issue #80), PR #82 (#20: memory sampler, spill definition, schema 1.2), PR #83 (#21: bench
+orchestration test, golden, schema snapshot), PR #84 (#22: fake-runtime e2e in CI, `.[analysis,dev]` in `ci.yml`), and the PR
+that carries this file (#23: conditions, `--require-quiet`, `harness.compare`, the first real INT4 result and its repeat).
+Earlier: S5 merged PRs #71-#79 (the ladder and the six real E4B rungs).
 
 The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified against the hub's file list,
 git-ignored). Besides the E4B weights, the only other download is the labelled mlx-community cross-check in `models/build/crosscheck-gemma-4-e4b-it-4bit` (5.2 GB, not a rung). 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
@@ -18,13 +18,40 @@ git-ignored). Besides the E4B weights, the only other download is the labelled m
 Open for Sourav (design §10): machine price, currency and electricity rate for the cost verdict (blocks
 S7); where, if anywhere, the deck is published (needed at S11).
 
-What exists after S5: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; coverage floor 77 (measured 77.70%; both
-`fail_under` and `BASELINE_COVERAGE_FLOOR` are 77); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
-issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68, #70, #78); the M6 reference machine everywhere, with M4 only as labelled
+What exists after S6: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 93 (both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 93); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68, #70, #78, #80); the M6 reference machine everywhere, with M4 only as labelled
 historical comparison.
 
 ## Gotchas
+- **The first real result is under memory pressure (read before quoting it).** `results/m6-32gb/E4B-mlx-int4.json` and
+  `...-repeat.json` follow the protocol (5 x 128 tokens after 1 warm-up, repeat within the first file's stdev) but both report
+  `spilled: yes`: memory pressure rose 1 -> 2 in each, the repeat saw a 1.9 GB swap increase, with about 17 GB of swap already
+  in use and other local jobs resident. Throughput (about 18 tok/s against a 42.5 tok/s derived ceiling) may be depressed by that.
+  `results/s6-e4b-int4-run.txt` has the conditions. **S9 must re-run the ladder on a machine with the other jobs stopped and swap
+  quiet before any number is published as a headline.** Never ask Sourav to kill jobs silently: ask.
+- **Schema 1.2 and the six rulings (S6).** `value` is the median (stdev is the sample stdev), every iteration is in `iterations`; memory
+  readings are decimal GB (`env.unified_memory_gb` stays the GiB-rounded label); a missing `hw.memsize` gives `null`, never 32 GB;
+  files are `results/m6-32gb/<variant>-<runtime>-<detail>.json` with `<detail>` the format only (`int4`, `Q4_K_M`); the warm-up
+  uses the measured prompt and `max_tokens`; observations live under top-level `observed` (memory, conditions) and
+  `protocol`, not `derived`. `report.write` refuses NaN/infinity (`NonFiniteError`), writes atomically, keeps the file mode.
+- **The spill rule and its limits** (`harness/memory.py`, `results/SCHEMA.md`): spill = swap rise above the running minimum beyond
+  `swap_tolerance_gb` (0.1, provisional: a 60 s idle window showed 0.000 GB wobble, which is no basis to change it) or pressure
+  rising from level 1. Swap and pressure are system-wide (cannot tell whose pages moved); a dip-and-return counts as a rise;
+  loading is inside the window; macOS compresses before it swaps, so a compressor-bound run can show neither signal (compressor
+  segments and `kern.memorystatus_level` are recorded, never decide); RSS usually excludes Metal buffers, so the Metal peak is
+  recorded and headroom is an upper bound; a client-only or unreadable RSS gives no headroom and no `peak_rss_gb` run.
+- **Running a measurement:** `python -m harness.bench ... --require-quiet` refuses unless AC power, Low Power Mode off, pressure 1
+  and no other llama-server (unknown counts as not quiet); `observed.conditions` records them for every run; other jobs (eval
+  Pythons, VMs) are NOT detected. `python -m harness.compare a.json b.json` checks a repeat against the first file's stdev.
+  `scripts/run_full_ladder.sh` now uses `results/m6-32gb/`, `--require-quiet` and a 60 s cooldown between rungs.
+- **llama.cpp TTFT:** requests now set `cache_prompt: false`, but nothing yet proves the server's prompt cache is bypassed (it also
+  has a host-memory cache). The first real GGUF run (S9) must read the server's `timings.cache_n` and record it.
+- **Left standing from the S6 reviews:** the roofline's KV term uses one token and ignores E4B's sliding window and shared-KV
+  layers; `context_len` is the configured value; the concurrency ramp's rounding and thread-safety; `PowerSampler` without sudo;
+  unsourced cost defaults (S7); `spill_context_length` is dead code; `analysis.plots` has no schema check; a probe hanging past the
+  sampler's 2 s join could block exit.
 - **The ladder (S5).** All six E4B rungs exist in `models/build/` (git-ignored): `E4B-mlx-bf16` 14.96 GB, `E4B-mlx-int8` 7.96 GB,
   `E4B-mlx-int4` 4.23 GB, `E4B-F16.gguf` 15.05 GB, `E4B-Q8_0.gguf` 8.00 GB, `E4B-Q4_K_M.gguf` 5.33 GB (measured, `results/s5-e4b-rungs.txt`).
   They are text-only (ADR 0001: mlx_lm drops the vision/audio towers; no mmproj). Use `quantize.ladder.rung_path()` for names;
@@ -64,11 +91,11 @@ historical comparison.
   tests/integration/test_mlx_runtime_real.py`) loaded the raw E4B checkpoint and generated 8 tokens
   (a pass/fail check; no speed figure recorded); S5 #14 decided how the rungs are produced (ADR 0001).
 - **Makefile variable is `GGUF`** (`make serve-gguf GGUF=<file.gguf>`); the runtime's error hint now says so.
-- **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary; `bench` full run with real runtimes (S6);
+- **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary;
   concurrency ramp against the stub with a real timing profile (S7); unknown `--runtime` names still fall through to MLX.
 - **CI regression tests assume exactly two workflows** (`ci.yml`, `secrets.yml`) and eight required checks. A new workflow
   (S11 deck, S12 book, S16 release) must update `tests/regression/test_ci_workflows.py`, and must not add required checks that
-  can never report. CI installs `.[dev]` only: plot tests (S8, issue #29) need `.[analysis,dev]` in `ci.yml` first.
+  can never report. CI now installs `.[analysis,dev]` (S6 #22), so plot tests can run there.
 - **Hardware contract (S2, done).** `harness.hardware.detect_hardware(runner=...)` returns chip, memory in GiB
   (`hw.memsize / 2**30`: a 32 GB Mac is 32, not 34) and the published bandwidth for the plain "Apple M6"
   (16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]); "M6 Pro/Max", an unlisted size or a failed `sysctl` give `None` plus a warning.
