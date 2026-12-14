@@ -125,7 +125,7 @@ def test_a_non_finite_value_is_refused_and_leaves_no_file(tmp_path):
     out = tmp_path / "results.json"
     with pytest.raises(ValueError, match="NaN or infinite"):
         report.write(str(out))
-    assert not out.exists() and not (tmp_path / "results.json.tmp").exists()
+    assert list(tmp_path.iterdir()) == []  # no file and no stray temp file
 
 
 def test_infinity_in_derived_is_refused_too(tmp_path):
@@ -146,7 +146,7 @@ def test_a_written_file_replaces_atomically_and_has_the_new_blocks(tmp_path):
     report.write(str(out))
     data = json.loads(out.read_text())
     assert data["observed"]["memory"]["spilled"] is False and data["protocol"]["max_tokens"] == 128
-    assert not (tmp_path / "results.json.tmp").exists()
+    assert list(tmp_path.iterdir()) == [out]  # the temp file is gone after a successful write
 
 
 def test_a_failed_replace_cleans_up_the_temp_file(tmp_path, monkeypatch):
@@ -162,3 +162,40 @@ def test_a_failed_replace_cleans_up_the_temp_file(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="disk went away"):
         report.write(str(tmp_path / "results.json"))
     assert list(tmp_path.iterdir()) == []  # no results.json and no stray temp file
+
+
+def test_a_rewrite_keeps_the_existing_file_mode(tmp_path):
+    import os
+    import stat
+
+    out = tmp_path / "results.json"
+    out.write_text("old")
+    os.chmod(out, 0o644)
+    report = Report(env=_complete_env())
+    report.add_run(_sample_run())
+    report.write(str(out))
+    assert stat.S_IMODE(os.stat(out).st_mode) == 0o644  # not mkstemp's 0600
+
+
+def test_a_new_file_gets_the_mode_a_plain_open_would(tmp_path):
+    import os
+    import stat
+
+    umask = os.umask(0)
+    os.umask(umask)
+    out = tmp_path / "fresh.json"
+    report = Report(env=_complete_env())
+    report.add_run(_sample_run())
+    report.write(str(out))
+    assert stat.S_IMODE(os.stat(out).st_mode) == 0o666 & ~umask
+
+
+def test_the_terminal_table_warns_about_a_sampler_error_and_shows_null_rss_as_a_dash():
+    report = Report(env=_complete_env())
+    report.add_run(_sample_run())
+    report.observed = {"memory": {"peak_rss_gb": None, "rss_scope": "unreadable",
+                                  "swap_increase_gb": 0.0, "spilled": False,
+                                  "sampler_error": "RuntimeError: probe broke"}}
+    text = report.human_table()
+    assert "peak RSS - (unreadable)" in text and "None" not in text.split("observed memory")[1]
+    assert "WARNING: memory sampling stopped early (RuntimeError: probe broke)" in text

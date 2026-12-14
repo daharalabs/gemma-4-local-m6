@@ -93,6 +93,17 @@ def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
     except BandwidthUnknownError as exc:
         raise SystemExit(str(exc)) from exc
 
+    server_pid = getattr(args, "server_pid", None)
+    if server_pid is not None and (
+        not (args.runtime.lower().startswith("llama") or args.runtime == "gguf")
+        or args.spawn_server
+    ):
+        raise SystemExit(
+            "--server-pid is only for an already running llama-server "
+            "(--runtime llamacpp without --spawn-server); the sampler would otherwise "
+            "measure the wrong process"
+        )
+
     # Build the runtime.
     if args.runtime.lower() == "fake":
         runtime = load_runtime("fake")

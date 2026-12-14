@@ -289,30 +289,42 @@ def test_the_same_pid_listed_twice_is_counted_once():
     assert two._rss_bytes() < one._rss_bytes() * 1.5  # not doubled
 
 
-def test_the_background_thread_samples_and_catches_a_pressure_blip_that_ends_before_exit():
+def _wait_for(condition, timeout=10.0):
+    """Poll instead of sleeping a fixed time, so a slow runner only makes the test slower."""
     import time
 
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def test_the_background_thread_samples_and_catches_a_pressure_blip_that_ends_before_exit():
     p = Probes(swap_gb=1.0, pressure=1)
+    reads = []
     s = MemorySampler(interval_s=0.01, pressure_interval_s=0.0, swap_probe=p.swap,
-                      pressure_probe=p.pressure_probe, level_probe=p.level_probe,
-                      compressor_probe=p.compressor_probe)
+                      pressure_probe=lambda: reads.append(p.pressure) or p.pressure,
+                      level_probe=p.level_probe, compressor_probe=p.compressor_probe)
     with s:
         p.pressure = 2
-        time.sleep(0.15)  # the thread, not the enter/exit samples, must see this
+        assert _wait_for(lambda: 2 in reads)  # the thread (not enter/exit) must read the blip
         p.pressure = 1
     r = s.reading()
     assert r.pressure_peak == 2 and r.spilled is True
 
 
 def test_the_background_thread_catches_a_swap_spike_that_returns_before_exit():
-    import time
-
     p = Probes(swap_gb=1.0)
-    s = MemorySampler(interval_s=0.01, swap_probe=p.swap, pressure_probe=p.pressure_probe,
+    seen = []
+    s = MemorySampler(interval_s=0.01, pressure_interval_s=1000.0,
+                      swap_probe=lambda: seen.append(p.swap_gb) or p.swap(),
+                      pressure_probe=p.pressure_probe,
                       level_probe=p.level_probe, compressor_probe=p.compressor_probe)
     with s:
         p.swap_gb = 3.0
-        time.sleep(0.15)
+        assert _wait_for(lambda: 3.0 in seen)
         p.swap_gb = 1.0
     assert s.reading().swap_peak_gb == 3.0
 
@@ -329,9 +341,7 @@ def test_pressure_is_throttled_between_samples():
     assert len(calls) == 2  # the first sample and the final one only
 
 
-def test_a_probe_that_raises_in_the_thread_is_recorded_not_silent():
-    import time
-
+def test_a_probe_that_raises_in_the_thread_is_recorded_before_exit_not_silent():
     p = Probes()
     boom = {"on": False}
 
@@ -344,7 +354,8 @@ def test_a_probe_that_raises_in_the_thread_is_recorded_not_silent():
                       level_probe=lambda: None, compressor_probe=lambda: None)
     with s:
         boom["on"] = True
-        time.sleep(0.1)
+        assert _wait_for(lambda: not s._thread.is_alive())  # the thread died on its own
+        assert "probe broke" in (s._error or "")  # recorded by the thread, before __exit__
     assert "probe broke" in (s.reading().sampler_error or "")
 
 

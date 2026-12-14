@@ -326,3 +326,21 @@ def test_metal_is_wired_only_for_the_mlx_runtime(patched, monkeypatch):
     monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: FakeRuntime())
     mem = bench.run_bench(_args(), RUNNER).observed["memory"]  # runtime "fake"
     assert seen == [] and mem["metal_peak_gb"] is None
+
+
+def test_every_protocol_key_the_bench_writes_is_documented_in_the_schema(patched):
+    from pathlib import Path
+
+    schema = (Path(__file__).resolve().parents[2] / "results" / "SCHEMA.md").read_text()
+    report = bench.run_bench(_args(), RUNNER)
+    for key in report.protocol:
+        assert key in schema, f"protocol.{key} is not in SCHEMA.md"
+    for key in report.observed["memory"]:
+        assert f"`{key}`" in schema, f"observed.memory.{key} is not in SCHEMA.md"
+
+
+def test_server_pid_is_refused_for_any_runtime_but_an_attached_llama_server(patched):
+    with pytest.raises(SystemExit, match="--server-pid"):
+        bench.run_bench(_args(runtime="mlx", server_pid=123), RUNNER)
+    with pytest.raises(SystemExit, match="--server-pid"):
+        bench.run_bench(_args(runtime="llamacpp", spawn_server=True, server_pid=123), RUNNER)

@@ -94,6 +94,16 @@ def capture_env(
     )
 
 
+def _target_mode(path: str) -> int:
+    """The mode an existing results file has, else what a plain open() would have made."""
+    try:
+        return os.stat(path).st_mode & 0o777
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
+
+
 @dataclass
 class Run:
     """One measured metric. Everything here is [MEASURE]; nothing is hardcoded."""
@@ -166,6 +176,7 @@ class Report:
         try:
             with os.fdopen(fd, "w") as f:
                 f.write(text + "\n")
+            os.chmod(tmp, _target_mode(path))  # mkstemp makes 0600; keep the old file's mode
             os.replace(tmp, path)
         except BaseException:
             if os.path.exists(tmp):
@@ -195,12 +206,18 @@ class Report:
         if self.observed.get("memory"):
             m = self.observed["memory"]
             lines.append("")
+            rss = m.get("peak_rss_gb")
             lines.append(
                 "  observed memory: "
-                f"peak RSS {m.get('peak_rss_gb')} GB ({m.get('rss_scope')}), "
+                f"peak RSS {'-' if rss is None else f'{rss} GB'} ({m.get('rss_scope')}), "
                 f"swap increase {m.get('swap_increase_gb')} GB, "
                 f"spilled: {'yes' if m.get('spilled') else 'no'}"
             )
+            if m.get("sampler_error"):
+                lines.append(
+                    f"  WARNING: memory sampling stopped early ({m['sampler_error']}); "
+                    "the readings cover only part of the run"
+                )
         if self.derived:
             lines.append("")
             lines.append("  derived (ceilings and estimates, not observations):")

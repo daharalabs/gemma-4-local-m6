@@ -27,11 +27,4 @@ def test_schema_documents_every_observed_memory_field():
     from harness.memory import MemoryReading
 
     for f in dataclasses.fields(MemoryReading):
-        assert f"`{f.name}`" in SCHEMA_MD or f.name in SCHEMA_MD, f.name
-
-
-def test_schema_documents_every_protocol_key():
-    for key in ("prompt_sha256", "max_tokens", "iters", "warmup_generations",
-                "warmup_max_tokens", "tpot_drop_leading_tokens", "context_len",
-                "generated_tokens"):
-        assert key in SCHEMA_MD, key
+        assert f"`{f.name}`" in SCHEMA_MD, f"observed.memory.{f.name} is not documented"
