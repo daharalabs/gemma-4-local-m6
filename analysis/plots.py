@@ -39,6 +39,12 @@ def _load(paths: list[str]) -> list[dict]:
     return data
 
 
+def _series_label(d: dict, run: dict) -> str:
+    """The chart label for a file's series; a fake-runtime file is marked synthetic."""
+    label = f"{run.get('model', '?')} {run.get('quant_detail', '?')}"
+    return f"{label} (synthetic)" if d.get("env", {}).get("runtime") == "fake" else label
+
+
 def _metric(d: dict, name: str) -> float | None:
     for run in d.get("runs", []):
         if run["metric"] == name:
@@ -53,7 +59,7 @@ def plot_tpot_by_quant(data: list[dict], out_path: str) -> str | None:
         if tpot is None:
             continue
         run = next((r for r in d["runs"] if r["metric"] == "tpot_ms"), {})
-        labels.append(f"{run.get('model','?')}\n{run.get('quant_detail','?')}")
+        labels.append(_series_label(d, run).replace(" ", "\n", 1))
         values.append(tpot)
         errs.append(run.get("stdev") or 0.0)
     if not values:
@@ -73,12 +79,12 @@ def plot_tps_vs_ceiling(data: list[dict], out_path: str) -> str | None:
     for d in data:
         tps = _metric(d, "tokens_per_sec")
         rl = d.get("derived", {}).get("roofline", {})
-        if tps is None or not rl:
-            continue
+        if tps is None or not rl or not rl.get("tokens_per_sec_ceiling"):
+            continue  # no ceiling to draw: skip this file rather than plot a None
         run = next((r for r in d["runs"] if r["metric"] == "tokens_per_sec"), {})
-        labels.append(f"{run.get('model','?')} {run.get('quant_detail','?')}")
+        labels.append(_series_label(d, run))
         measured.append(tps)
-        ceiling.append(rl.get("tokens_per_sec_ceiling"))
+        ceiling.append(rl["tokens_per_sec_ceiling"])
     if not measured:
         return None
     x = range(len(labels))

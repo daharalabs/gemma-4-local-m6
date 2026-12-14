@@ -1,0 +1,124 @@
+"""analysis.when_local_wins.verdict: guards, banner, schema check, memory line (no matplotlib)."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+
+from analysis.when_local_wins import main, verdict
+
+
+def _data() -> dict:
+    """A result shaped like harness output (made-up numbers: this is a test input, not a result)."""
+    return {
+        "schema_version": "1.2",
+        "env": {"chip": "Apple M6", "runtime": "mlx-lm", "runtime_version": "9.9.9"},
+        "runs": [
+            {"metric": "ttft_ms", "value": 100.0},
+            {"metric": "tpot_ms", "value": 20.0},
+            {"metric": "tokens_per_sec", "value": 50.0},
+        ],
+        "derived": {"roofline": {"tokens_per_sec_ceiling": 100.0, "basis": "weights only"}},
+        "observed": {
+            "label": "MEASURE",
+            "memory": {
+                "peak_rss_gb": 4.2, "rss_scope": "process-tree", "metal_peak_gb": 5.0,
+                "swap_increase_gb": 0.0, "swap_tolerance_gb": 0.1, "spilled": False,
+            },
+        },
+    }
+
+
+def test_a_normal_file_has_the_four_sections_and_no_banner():
+    text = verdict(_data())
+    for section in ("Latency", "Privacy", "Cost", "Memory", "Efficiency"):
+        assert section in text
+    assert not text.startswith("SYNTHETIC")
+    assert "(50% of the ceiling" in text
+
+
+def test_a_fake_runtime_file_is_flagged_as_synthetic_first():
+    d = _data()
+    d["env"]["runtime"] = "fake"
+    first = verdict(d).splitlines()[0]
+    assert first == "SYNTHETIC RESULT (runtime 'fake'): not a measurement."
+
+
+@pytest.mark.parametrize("version", ["0.9", "1.1", None])
+def test_an_unknown_or_missing_schema_version_is_refused(version):
+    d = _data()
+    if version is None:
+        del d["schema_version"]
+    else:
+        d["schema_version"] = version
+    with pytest.raises(ValueError, match="schema_version"):
+        verdict(d)
+
+
+def test_a_missing_tokens_per_sec_does_not_crash():
+    d = _data()
+    d["runs"] = [r for r in d["runs"] if r["metric"] != "tokens_per_sec"]
+    text = verdict(d)
+    assert "n/a" in text and "Latency" in text
+
+
+@pytest.mark.parametrize("ceiling", [None, 0, 0.0])
+def test_a_missing_or_zero_ceiling_skips_efficiency_without_crashing(ceiling):
+    d = _data()
+    d["derived"]["roofline"]["tokens_per_sec_ceiling"] = ceiling
+    assert "Efficiency" not in verdict(d)
+
+
+def test_the_memory_section_reports_the_observed_spill():
+    d = _data()
+    d["observed"]["memory"].update(spilled=True, swap_increase_gb=1.5)
+    text = verdict(d)
+    assert "spilled: yes" in text and "1.5" in text and "Metal peak 5.0" in text
+
+
+def test_a_client_only_rss_is_not_presented_as_the_models_footprint():
+    d = _data()
+    d["observed"]["memory"].update(rss_scope="client-only")
+    text = verdict(d)
+    assert "not the model's footprint" in text
+
+
+def test_an_unreadable_rss_prints_a_dash():
+    d = _data()
+    d["observed"]["memory"].update(peak_rss_gb=None, rss_scope="unreadable")
+    text = verdict(d)
+    assert "peak RSS -" in text and "None" not in text.split("Memory")[1].split("Efficiency")[0]
+
+
+def test_a_file_without_observed_memory_says_so():
+    d = _data()
+    del d["observed"]
+    assert "no memory reading" in verdict(d)
+
+
+def test_a_sampler_error_is_called_out():
+    d = _data()
+    d["observed"]["memory"]["sampler_error"] = "RuntimeError: boom"
+    assert "stopped early" in verdict(d)
+
+
+def test_cost_and_concurrency_sections_still_render():
+    d = _data()
+    d["runs"].append({"metric": "max_concurrent_users", "value": 4})
+    d["derived"]["concurrency"] = {"budget_ms_per_token": 50.0}
+    d["derived"]["cost_crossover"] = {
+        "local_usd_per_1m_output_tokens": 0.1234, "power_source": "assumed via --power-watts",
+        "vs_api": [{"api_name": "X", "api_output_usd_per_1m": 0.4, "read_date": "d",
+                    "breakeven_output_tokens": 1234567}],
+    }
+    text = verdict(d)
+    assert "Held 4 concurrent users" in text and "local wins above 1,234,567" in text
+
+
+def test_main_prints_the_verdict(tmp_path, capsys):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(copy.deepcopy(_data())))
+    assert main(["--results", str(path)]) == 0
+    assert "When does local win" in capsys.readouterr().out
