@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -98,13 +99,21 @@ def test_runtime_is_closed_when_measuring_fails(patched, monkeypatch):
     assert patched[0].closed
 
 
+@pytest.mark.parametrize("out", ["results/nested/x.json", "Results/x.json", "RESULTS/x.json"])
+def test_main_refuses_any_spelling_of_results(patched, monkeypatch, out):
+    monkeypatch.chdir(Path(bench.__file__).resolve().parent.parent)
+    monkeypatch.setattr(bench, "run_bench", lambda a: pytest.fail("must refuse first"))
+    base = ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170"]
+    with pytest.raises(SystemExit, match="synthetic"):
+        bench.main([*base, "--out", out])
+
+
 def test_main_refuses_the_fake_runtime_under_results(patched, monkeypatch):
+    monkeypatch.chdir(Path(bench.__file__).resolve().parent.parent)
     monkeypatch.setattr(bench, "run_bench", lambda a: pytest.fail("must refuse first"))
     base = ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170"]
     with pytest.raises(SystemExit, match="synthetic"):
         bench.main(base)  # default --out is results/results.json
-    with pytest.raises(SystemExit, match="synthetic"):
-        bench.main([*base, "--out", "results/nested/x.json"])
 
 
 def test_main_writes_a_fake_run_outside_results(patched, tmp_path):

@@ -1,7 +1,8 @@
 """A deterministic runtime for tests that must run without a GPU.
 
 The timings it returns are synthetic test inputs. They are not measurements and must
-never be written into ``results/`` or quoted as evidence.
+never be written into ``results/`` or quoted as evidence (``bench.main`` enforces the
+first for ``--runtime fake``).
 """
 
 from __future__ import annotations

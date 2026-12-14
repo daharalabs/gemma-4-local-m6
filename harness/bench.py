@@ -241,9 +241,10 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> 
 
 def _under_results(out: str) -> bool:
     """True when ``out`` resolves inside the repo's ``results/`` evidence directory."""
-    results = (Path(__file__).resolve().parent.parent / "results").resolve()
-    target = Path(out).resolve()
-    return target == results or results in target.parents
+    # casefold: the reference Mac's APFS is case-insensitive, so Results/ is results/.
+    results = str(Path(__file__).resolve().parent.parent / "results").casefold()
+    target = str(Path(out).resolve()).casefold()
+    return target == results or target.startswith(results + os.sep)
 
 
 def main(argv: list[str] | None = None) -> int:
