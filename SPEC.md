@@ -46,7 +46,7 @@ gemma-4-local/
 │   │   └── base.py               The runtime interface every backend implements (load, generate, timings).
 │   ├── memory.py                 Peak resident memory, swap and pressure sampling; spill is an observed swap increase or pressure rise.
 │   ├── concurrency.py            Ramp concurrent requests; report max users under a stated p95 ms/token budget.
-│   ├── power.py                  Read wall/GPU power during a run (powermetrics) for the energy-per-token term.
+│   ├── power.py                  Read on-die CPU+GPU+ANE power during a run (powermetrics; not wall power) for the energy-per-token term.
 │   ├── cost.py                   The FACTS §7 crossover: local $/1M-token + break-even N vs each API row.
 │   ├── roofline.py               The FACTS §8 ceiling from bandwidth ÷ bytes-per-token; labels output as a ceiling.
 │   └── report.py                 Write results.json + a human-readable table with the [MEASURE] envelope.

@@ -36,7 +36,7 @@ from .conditions import quiet_problems
 from .cost import compute_crossover
 from .hardware import BandwidthUnknownError, resolve_bandwidth, sysctl
 from .memory import MemorySampler, memory_limit, metal_read, metal_reset
-from .power import PowerSampler
+from .power import PowerSampler, sudo_ready
 from .references import BYTES_PER_PARAM
 from .report import Env, NonFiniteError, Report, Run, capture_env
 from .roofline import kv_cache_bytes, roofline, weight_memory_gb
@@ -113,6 +113,10 @@ def run_bench(args: argparse.Namespace, runner=sysctl) -> Report:
             "generations on one shared model, so a ramp would measure queueing, not batching. "
             "Use --runtime llamacpp against a llama-server with enough slots."
         )
+
+    # A sudo measurement that cannot start must fail now, not after a finished multi-minute run.
+    if getattr(args, "power", "auto") == "sudo" and not sudo_ready():
+        raise SystemExit(_SUDO_HINT)
 
     # The protocol's conditions (plugged in, Low Power Mode off, other apps closed): recorded
     # for every run; with --require-quiet an unknown or wrong answer refuses to start.
@@ -222,7 +226,10 @@ def _measure(
         # One warm-up generation with the measured shape (not recorded), then `iters` runs.
         runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
 
-        with PowerSampler() as power:
+        # The credential may have lapsed during the load and the warm-up: check again.
+        if getattr(args, "power", "auto") == "sudo" and not sudo_ready():
+            raise SystemExit(_SUDO_HINT)
+        with PowerSampler(mode=getattr(args, "power", "auto")) as power:
             for _ in range(args.iters):
                 res = runtime.generate(args.prompt, max_tokens=args.max_tokens, temperature=0.0)
                 tpots.append(res.tpot_ms(warmup=args.warmup))
@@ -284,6 +291,7 @@ def _measure(
         report.derived["concurrency"] = conc.as_dict()
 
     report.observed = {"label": "MEASURE", "memory": mem_reading.as_dict()}
+    report.observed["power"] = power_reading.as_dict()
     if server is not None:
         report.observed["server"] = server
     if conditions is not None:
@@ -338,6 +346,12 @@ def _measure(
         )
 
     return report
+
+
+_SUDO_HINT = (
+    "--power sudo: `sudo -n` cannot run without a password. Run `sudo -v` in a terminal, then "
+    "start the run again straight away (the credential lasts only a few minutes)."
+)
 
 
 def _resolve_slots(args: argparse.Namespace, runtime) -> tuple[int | None, str | None]:
@@ -494,6 +508,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--full-ramp", action="store_true",
         help="Keep ramping after the first level that breaks the budget, so the whole curve is "
         "on file (the headline max still stops at the first failure).",
+    )
+    p.add_argument(
+        "--power", choices=("auto", "sudo", "off"), default="auto",
+        help="powermetrics: auto = only if already root, sudo = `sudo -n powermetrics` (run "
+        "`sudo -v` first; Python and the results file stay non-root), off = none. The figure "
+        "is on-die CPU+GPU+ANE power, not wall power.",
     )
     # cost
     p.add_argument(

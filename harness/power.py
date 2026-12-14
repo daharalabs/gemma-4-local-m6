@@ -1,95 +1,258 @@
-"""Wall / package power during a run, for the energy-per-token term.
+"""On-die power during a run, for the energy-per-token term.
 
-The cost crossover (FACTS §7) needs ``energy_per_token``, which needs the machine's
-power draw while it decodes. On Apple Silicon that comes from ``powermetrics``, which
-reads the on-die power counters. Two honest constraints:
+The cost crossover (FACTS §7) needs ``energy_per_token``, which needs the machine's power
+draw while it decodes. On Apple Silicon that comes from ``powermetrics``, which reads the
+on-die power counters. What that number is, and is not:
 
-- ``powermetrics`` needs root. If it is not available or not permitted, this module
-  returns ``None`` and the cost math falls back to a power figure you pass in
-  explicitly, clearly labelled as an assumption rather than a reading.
-- The "Combined Power" counter is CPU + GPU + ANE, which is close to but not identical
-  to wall power (it excludes display, RAM rails, and PSU loss). It is the honest
-  on-die number; if you have a wall meter, prefer it and pass ``--power-watts``.
+- It is CPU + GPU + ANE power ("Combined Power"), averaged over the enclosed run. It is
+  **not wall power** (no display, SSD, RAM rails, charging or PSU loss), and it includes
+  whatever else is running on the chip, so it needs the same quiet machine as the timings.
+- ``powermetrics`` needs root. Without it this module produces **no number**, and says why:
+  every outcome has its own ``status`` (``measured``, ``not-installed``, ``not-root``,
+  ``sudo-unavailable``, ``no-samples``, ``too-few-samples``, ``off``). The cost math then falls
+  back to a power figure passed explicitly, labelled as an assumption, or has none.
+- ``mode="sudo"`` runs ``sudo -n powermetrics ...``: Python and the results file stay
+  non-root, the privileged command is the read-only sampler, and ``-n`` means sudo never
+  prompts (the operator primes it with ``sudo -v``). Both commands carry a sample-count bound,
+  so a lost child ends by itself.
+
+Everything the sampler needs from the system (``shutil.which``, ``subprocess.Popen``,
+``os.geteuid``, the clock) is looked up when it runs, never bound as a default argument, so a
+test that patches ``harness.power.shutil`` still neutralises it on every platform.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 
-_COMBINED = re.compile(r"Combined Power \(CPU \+ GPU \+ ANE\):\s*([\d.]+)\s*mW")
-_PACKAGE = re.compile(r"Package Power:\s*([\d.]+)\s*mW")
+_COMBINED = re.compile(r"Combined Power \(CPU \+ GPU \+ ANE\):\s*(\d+(?:\.\d+)?)\s*mW")
+_PACKAGE = re.compile(r"Package Power:\s*(\d+(?:\.\d+)?)\s*mW")
+_HEADER = re.compile(r"^\*\*\* Sampled system activity")
+
+SCOPE = (
+    "on-die CPU+GPU+ANE power from powermetrics; not wall power; "
+    "includes whatever else runs on the SoC"
+)
+_NO_NUMBER = ("off", "not-installed", "not-root", "sudo-unavailable")
+_MIN_SAMPLES = 5
+
+
+class _Samples:
+    """Collects one watt figure per powermetrics sample, line by line.
+
+    A sample starts at a ``*** Sampled system activity`` header, or when its counter line
+    repeats (so headerless text still splits). Within a sample "Combined Power" wins and
+    "Package Power" (the Intel format) is the fallback.
+    """
+
+    def __init__(self) -> None:
+        self.watts: list[float] = []
+        self._combined: float | None = None
+        self._package: float | None = None
+
+    def feed(self, line: str) -> None:
+        if _HEADER.match(line):
+            self._flush()
+            return
+        m = _COMBINED.search(line)
+        if m:
+            if self._combined is not None:
+                self._flush()
+            self._combined = float(m.group(1))
+            return
+        m = _PACKAGE.search(line)
+        if m:
+            if self._package is not None:
+                self._flush()
+            self._package = float(m.group(1))
+
+    def finish(self) -> list[float]:
+        self._flush()
+        return self.watts
+
+    def _flush(self) -> None:
+        value = self._combined if self._combined is not None else self._package
+        if value is not None:
+            self.watts.append(value / 1000.0)  # mW -> W
+        self._combined = self._package = None
+
+
+def parse_powermetrics(text: str) -> list[float]:
+    """Watts per sample from powermetrics output; garbled or unrelated lines are ignored."""
+    samples = _Samples()
+    for line in text.splitlines():
+        samples.feed(line)
+    return samples.finish()
+
+
+def sudo_ready() -> bool:
+    """True if ``sudo -n`` would run without prompting (the credential is primed)."""
+    try:
+        done = subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 @dataclass
 class PowerReading:
     avg_watts: float | None
     samples: int
-    source: str  # "powermetrics" or "unavailable"
+    source: str  # "powermetrics" only for a measurement, else "unavailable"
+    status: str = "no-samples"
+    detail: str | None = None
+    interval_ms: int = 500
+    window_s: float = 0.0
+    expected_samples: int = 0
+    min_watts: float | None = None
+    max_watts: float | None = None
+    scope: str = SCOPE
+
+    def as_dict(self) -> dict:
+        out = {
+            "status": self.status,
+            "detail": self.detail,
+            "avg_watts": self.avg_watts,
+            "samples": self.samples,
+            "interval_ms": self.interval_ms,
+            "window_s": self.window_s,
+            "expected_samples": self.expected_samples,
+            "min_watts": self.min_watts,
+            "max_watts": self.max_watts,
+            "scope": self.scope,
+        }
+        if self.status == "measured":  # only a reading is a measurement
+            out["label"] = "MEASURE"
+        return out
 
 
 class PowerSampler:
     """Context manager that averages on-die power over the enclosed run.
 
-    Streams ``powermetrics`` and collects the "Combined Power" samples between
-    ``__enter__`` and ``__exit__``. If ``powermetrics`` is missing or the process
-    cannot be started (no root), it yields a reading with ``avg_watts=None`` and
-    ``source="unavailable"`` so the caller degrades gracefully.
+    ``mode``: ``"auto"`` samples only if this process is already root; ``"sudo"`` runs
+    ``sudo -n powermetrics``; ``"off"`` does nothing. ``max_s`` bounds the capture.
     """
 
-    def __init__(self, interval_ms: int = 500):
+    def __init__(
+        self, interval_ms: int = 500, mode: str = "auto", max_s: int = 600,
+        which=None, popen=None, geteuid=None, clock=None,
+    ):
+        if mode not in ("auto", "sudo", "off"):
+            raise ValueError(f"mode must be auto, sudo or off, got {mode!r}")
         self.interval_ms = interval_ms
+        self.mode = mode
+        self.max_s = max_s
+        self._which, self._popen, self._geteuid, self._clock = which, popen, geteuid, clock
         self._proc: subprocess.Popen | None = None
-        self._watts: list[float] = []
+        self._samples = _Samples()
         self._thread: threading.Thread | None = None
-        self._source = "unavailable"
+        self._status: str | None = None  # set when no sampling is possible
+        self._detail: str | None = None
+        self._t0 = 0.0
+        self._window = 0.0
+
+    def _now(self) -> float:
+        return (self._clock or time.perf_counter)()
+
+    def _argv(self) -> list[str]:
+        bound = self.max_s * 1000 // self.interval_ms
+        cmd = [
+            "powermetrics", "--samplers", "cpu_power,gpu_power",
+            "-i", str(self.interval_ms), "-n", str(bound),
+        ]
+        return ["sudo", "-n", *cmd] if self.mode == "sudo" else cmd
 
     def _reader(self) -> None:
         assert self._proc is not None and self._proc.stdout is not None
-        for line in self._proc.stdout:
-            m = _COMBINED.search(line) or _PACKAGE.search(line)
-            if m:
-                self._watts.append(float(m.group(1)) / 1000.0)  # mW -> W
+        try:
+            for line in self._proc.stdout:
+                self._samples.feed(line)
+        finally:
+            self._samples.finish()
+
+    def _first_stderr_line(self) -> str | None:
+        try:
+            line = self._proc.stderr.readline().strip() if self._proc and self._proc.stderr else ""
+        except (OSError, ValueError):
+            return None
+        return line or None
 
     def __enter__(self) -> PowerSampler:
-        if shutil.which("powermetrics") is None:
+        self._t0 = self._now()
+        if self.mode == "off":
+            self._status = "off"
             return self
-        cmd = [
-            "powermetrics",
-            "--samplers", "cpu_power,gpu_power",
-            "-i", str(self.interval_ms),
-        ]
+        which = self._which or shutil.which
+        if which("powermetrics") is None:
+            self._status = "not-installed"
+            return self
+        geteuid = self._geteuid or os.geteuid
+        if self.mode == "auto" and geteuid() != 0:
+            self._status = "not-root"
+            return self
+        popen = self._popen or subprocess.Popen
         try:
-            self._proc = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+            self._proc = popen(
+                self._argv(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             )
-        except (PermissionError, FileNotFoundError):
+        except (PermissionError, FileNotFoundError) as exc:
+            self._status = "sudo-unavailable" if self.mode == "sudo" else "not-root"
+            self._detail = f"{type(exc).__name__}: {exc}"
             self._proc = None
             return self
-        self._source = "powermetrics"
         self._thread = threading.Thread(target=self._reader, daemon=True)
         self._thread.start()
+        if self.mode == "sudo":  # sudo -n that cannot run exits at once: say so, do not wait
+            try:
+                code = self._proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                code = None
+            if code not in (None, 0):
+                self._status = "sudo-unavailable"
+                self._detail = self._first_stderr_line()
         return self
 
     def __exit__(self, *exc) -> None:
-        if self._proc is not None and self._proc.poll() is None:
-            self._proc.terminate()
+        proc = self._proc
+        exited_with = proc.poll() if proc is not None else None
+        if proc is not None and exited_with is None:
+            proc.terminate()
             try:
-                self._proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:  # pragma: no cover
-                self._proc.kill()
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
         if self._thread:
             self._thread.join(timeout=2)
+        self._window = self._now() - self._t0
+        if proc is not None and self._detail is None and exited_with not in (None, 0):
+            self._detail = self._first_stderr_line()
 
     def reading(self) -> PowerReading:
-        if not self._watts:
-            return PowerReading(avg_watts=None, samples=0, source=self._source)
-        avg = sum(self._watts) / len(self._watts)
+        base = {
+            "interval_ms": self.interval_ms,
+            "window_s": round(self._window, 3),
+            "expected_samples": int(self._window * 1000 // self.interval_ms),
+            "detail": self._detail,
+        }
+        if self._status in _NO_NUMBER:
+            base["expected_samples"] = 0
+            return PowerReading(None, 0, "unavailable", self._status, **base)
+        watts = self._samples.watts
+        n = len(watts)
+        if n == 0:
+            return PowerReading(None, 0, "unavailable", "no-samples", **base)
+        if n < max(_MIN_SAMPLES, base["expected_samples"] // 2):
+            return PowerReading(None, n, "unavailable", "too-few-samples", **base)
         return PowerReading(
-            avg_watts=round(avg, 2), samples=len(self._watts), source="powermetrics"
+            avg_watts=round(sum(watts) / n, 2), samples=n, source="powermetrics",
+            status="measured", min_watts=round(min(watts), 3), max_watts=round(max(watts), 3),
+            **base,
         )
 
 
@@ -99,8 +262,6 @@ def read_power_watts(duration_s: float = 5.0, interval_ms: int = 500) -> PowerRe
     Useful for a quick idle-vs-load comparison. For the cost math, wrap the actual
     decode in a ``PowerSampler`` instead so the average covers the real workload.
     """
-    import time
-
     with PowerSampler(interval_ms=interval_ms) as sampler:
         time.sleep(duration_s)
     return sampler.reading()
