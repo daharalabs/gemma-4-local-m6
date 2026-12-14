@@ -14,7 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_rungs_match_the_bytes_per_param_keys():
+    from models import load_registry
+
     assert RUNGS == tuple(BYTES_PER_PARAM)
+    assert RUNGS == tuple(load_registry()["bytes_per_param"])  # what the ladder really reads
     assert set(MLX_BITS) == set(GGUF_TYPE) == set(RUNGS)
 
 

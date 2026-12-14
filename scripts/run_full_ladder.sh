@@ -58,7 +58,7 @@ for RUNG in full eight_bit four_bit; do
     --model "$MODEL" --variant "$VARIANT" --runtime "$RUNTIME" \
     --quant "$RUNG" --quant-detail "$DETAIL" \
     --iters "$ITERS" --max-tokens "$MAX_TOKENS" \
-    --out "$RESULTS_DIR/${VARIANT}-${DETAIL}.json" "${EXTRA[@]}"
+    --out "$RESULTS_DIR/${VARIANT}-${DETAIL}.json" ${EXTRA[@]+"${EXTRA[@]}"}
 done
 
 echo ">> done. Charts:  python -m analysis.plots '$RESULTS_DIR/${VARIANT}-*.json'"

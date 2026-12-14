@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from quantize import ladder
-from quantize.ladder import run_ladder, rung_path
+from quantize.ladder import LadderError, run_ladder, rung_path
 
 pytestmark = pytest.mark.integration
 
@@ -29,13 +29,14 @@ def fake(monkeypatch):
     def build_rung(variant, target, rung, hf_path, build_dir, out=None, f16_path=None):
         out = out or rung_path(variant, target, rung, build_dir)
         calls.append({"rung": rung, "target": target, "out": out, "f16_path": f16_path})
-        assert not os.path.exists(out), "a stale partial must be cleared before the build"
+        if out.endswith(".partial"):
+            assert not os.path.exists(out), "a stale partial must be cleared before the build"
         if state["fail_on"] == rung:
             os.makedirs(out) if target == "mlx" else Path(out).write_bytes(b"half")
             raise RuntimeError("boom")
         if target == "mlx":
             os.makedirs(out)
-            (Path(out) / "weights.bin").write_bytes(b"x" * state["size"])
+            (Path(out) / "model.safetensors").write_bytes(b"x" * state["size"])
             (Path(out) / "config.json").write_bytes(b"{}")
         else:
             Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -213,3 +214,113 @@ def test_build_rung_dispatches_to_the_converters(monkeypatch, tmp_path):
     assert seen["gguf"] == ("SRC", rung_path("E4B", "gguf", "four_bit", b), "Q4_K_M", "F16")
     with pytest.raises(ValueError, match="rung"):
         ladder.build_rung("E4B", "mlx", "nope", "SRC", b)
+
+
+def test_a_rung_named_twice_is_built_once_and_counted_once(fake, tmp_path):
+    results = _run(tmp_path, rungs=("four_bit", "four_bit"), disk_usage=_free(5 * GB))
+    assert len(fake.calls) == 1 and len(results) == 1  # 4.8 GB needed, once
+
+
+def test_gguf_full_listed_later_is_moved_to_the_front_without_duplicates(fake, tmp_path):
+    _run(tmp_path, target="gguf", rungs=("four_bit", "eight_bit", "full", "four_bit"))
+    assert [c["rung"] for c in fake.calls] == ["full", "four_bit", "eight_bit"]
+
+
+def test_a_zero_byte_gguf_is_not_a_finished_rung(fake, tmp_path):
+    build = tmp_path / "build"
+    build.mkdir()
+    Path(rung_path("E4B", "gguf", "full", str(build))).write_bytes(b"")
+    [r] = _run(tmp_path, target="gguf", rungs=("full",))
+    assert r.status == "built"
+
+
+@pytest.mark.parametrize("content", ["empty", "config-only"])
+def test_an_incomplete_mlx_directory_is_not_a_finished_rung(fake, tmp_path, content):
+    final = Path(rung_path("E4B", "mlx", "four_bit", str(tmp_path / "build")))
+    final.mkdir(parents=True)
+    if content == "config-only":
+        (final / "config.json").write_text("{}")
+    [r] = _run(tmp_path, rungs=("four_bit",))
+    assert r.status == "built" and len(fake.calls) == 1
+    assert not Path(str(final) + ".old").exists()
+
+
+def test_force_over_a_symlinked_rung_keeps_the_new_build_and_the_link_target(fake, tmp_path):
+    build = tmp_path / "build"
+    build.mkdir()
+    elsewhere = tmp_path / "external-disk"
+    elsewhere.mkdir()
+    (elsewhere / "config.json").write_text("{}")
+    (elsewhere / "model.safetensors").write_bytes(b"old")
+    final = Path(rung_path("E4B", "mlx", "four_bit", str(build)))
+    final.symlink_to(elsewhere, target_is_directory=True)
+    [r] = _run(tmp_path, rungs=("four_bit",), force=True)
+    assert r.status == "built" and not final.is_symlink() and final.is_dir()
+    assert (final / "model.safetensors").stat().st_size == 1000  # the new build survived
+    assert (elsewhere / "model.safetensors").read_bytes() == b"old"  # the link target untouched
+    assert not Path(str(final) + ".old").exists()
+
+
+def test_force_with_a_failing_build_keeps_the_old_rung(fake, tmp_path):
+    [first] = _run(tmp_path, rungs=("four_bit",))
+    fake.state["fail_on"] = "four_bit"
+    with pytest.raises(LadderError):
+        _run(tmp_path, rungs=("four_bit",), force=True)
+    assert (Path(first.path) / "model.safetensors").is_file()  # old rung intact
+    assert not Path(first.path + ".partial").exists()
+
+
+def test_a_failure_carries_the_rungs_finished_earlier_in_the_run(fake, tmp_path):
+    fake.state["fail_on"] = "four_bit"
+    with pytest.raises(LadderError, match="RuntimeError: boom") as err:
+        _run(tmp_path)
+    assert [r.rung for r in err.value.results] == ["full", "eight_bit"]
+    assert all(r.status == "built" for r in err.value.results)
+
+
+def test_main_reports_finished_rungs_and_exits_nonzero_on_failure(
+    fake, tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setattr(ladder.shutil, "disk_usage", _free(10**12))
+    fake.state["fail_on"] = "four_bit"
+    rc = ladder.main(["--variant", "E4B", "--rungs", "all", "--build-dir", str(tmp_path / "b")])
+    cap = capsys.readouterr()
+    assert rc == 1 and "full" in cap.out and "eight_bit" in cap.out
+    assert "four_bit" in cap.err and "failed" in cap.err
+
+
+def test_disk_margin_is_adjustable_and_reported(fake, tmp_path):
+    lines: list[str] = []
+    # 28 GB estimate: refused at margin 1.2 with 30 GB free, accepted at 1.05
+    with pytest.raises(OSError):
+        _run(tmp_path, disk_usage=_free(30 * GB))
+    _run(tmp_path, disk_usage=_free(30 * GB), disk_margin=1.05, log=lines.append)
+    assert "1.05" in lines[0] and len(fake.calls) == 3
+
+
+def test_main_accepts_a_disk_margin_flag(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(ladder.shutil, "disk_usage", _free(30 * GB))
+    argv = ["--variant", "E4B", "--rungs", "all", "--build-dir", str(tmp_path / "b")]
+    with pytest.raises(OSError):
+        ladder.main(argv)
+    assert ladder.main([*argv, "--disk-margin", "1.05"]) == 0
+
+
+def test_rungs_all_tolerates_surrounding_whitespace(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(ladder.shutil, "disk_usage", _free(10**12))
+    ladder.main(["--variant", "E4B", "--rungs", " all ", "--build-dir", str(tmp_path / "b")])
+    assert len(fake.calls) == 3
+
+
+def test_a_forced_quantized_rung_does_not_rebuild_the_f16_dependency(fake, tmp_path):
+    _run(tmp_path, target="gguf", rungs=("full", "four_bit"))
+    fake.calls.clear()
+    _run(tmp_path, target="gguf", rungs=("four_bit",), force=True)
+    assert [c["rung"] for c in fake.calls] == ["four_bit"]
+
+
+def test_a_broken_symlink_inside_a_rung_does_not_crash_the_size_report(fake, tmp_path):
+    [r] = _run(tmp_path, rungs=("four_bit",))
+    (Path(r.path) / "dangling").symlink_to(tmp_path / "missing")
+    [again] = _run(tmp_path, rungs=("four_bit",))
+    assert again.status == "skipped" and again.size_bytes == 1002

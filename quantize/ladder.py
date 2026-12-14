@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 
 from models import bytes_per_param, get_variant
@@ -41,6 +42,14 @@ MLX_TAG = {"full": "bf16", "eight_bit": "int8", "four_bit": "int4"}
 GGUF_TYPE = {"full": "F16", "eight_bit": "Q8_0", "four_bit": "Q4_K_M"}
 
 DISK_MARGIN = 1.20  # real 4-bit files run above 0.5 bytes per weight (scales, kept tensors)
+
+
+class LadderError(RuntimeError):
+    """A rung failed; ``results`` holds the rungs that finished earlier in the same run."""
+
+    def __init__(self, message: str, results: list[RungResult]):
+        super().__init__(message)
+        self.results = results
 
 
 @dataclass
@@ -104,14 +113,30 @@ def _size_bytes(path: str) -> int:
         return os.path.getsize(path)
     total = 0
     for root, _dirs, files in os.walk(path):
-        total += sum(os.path.getsize(os.path.join(root, f)) for f in files)
+        for f in files:
+            full = os.path.join(root, f)
+            if os.path.exists(full):  # skip broken symlinks instead of crashing
+                total += os.path.getsize(full)
     return total
 
 
 def _finished(target: str, path: str) -> bool:
     if target == "mlx":
-        return os.path.isdir(path)  # MLX rungs only ever appear by renaming a finished .partial
+        # MLX rungs appear only by renaming a finished .partial, but a directory left by an
+        # older run or a manual copy must still look complete: config plus weights.
+        return (
+            os.path.isdir(path)
+            and os.path.isfile(os.path.join(path, "config.json"))
+            and any(f.endswith(".safetensors") for f in os.listdir(path))
+        )
     return os.path.isfile(path) and os.path.getsize(path) > 0
+
+
+def _remove(path: str) -> None:
+    if os.path.islink(path) or os.path.isfile(path):
+        os.unlink(path)
+    elif os.path.isdir(path):
+        shutil.rmtree(path)
 
 
 def _estimate_gb(variant: str, rungs: list[str]) -> float:
@@ -127,10 +152,12 @@ def run_ladder(
     hf_path: str | None,
     build_dir: str,
     force: bool = False,
-    disk_usage=shutil.disk_usage,
+    disk_usage=None,
+    disk_margin: float = DISK_MARGIN,
     log=print,
 ) -> list[RungResult]:
     """Build ``rungs`` in order; skip finished ones; stop at the first failure."""
+    rungs = list(dict.fromkeys(rungs))  # a rung named twice is built once
     _check(target, rungs)
     get_variant(variant)
     plan = list(rungs)
@@ -143,10 +170,10 @@ def run_ladder(
 
     paths = {r: rung_path(variant, target, r, build_dir) for r in plan}
     todo = [r for r in plan if force and r in rungs or not _finished(target, paths[r])]
-    need_gb = _estimate_gb(variant, todo) * DISK_MARGIN
-    free_gb = disk_usage(build_dir).free / 1e9
+    need_gb = _estimate_gb(variant, todo) * disk_margin
+    free_gb = (disk_usage or shutil.disk_usage)(build_dir).free / 1e9
     log(f"disk: free {free_gb:.1f} GB, estimate for {len(todo)} rung(s) incl. margin "
-        f"{need_gb:.1f} GB (estimate, derived: params x bytes per param x {DISK_MARGIN})")
+        f"{need_gb:.1f} GB (estimate, derived: params x bytes per param x {disk_margin})")
     if todo and free_gb < need_gb:
         raise OSError(
             f"not enough free disk to build {todo}: {free_gb:.1f} GB free, "
@@ -163,7 +190,9 @@ def run_ladder(
         try:
             _build_one(variant, target, rung, hf_path, build_dir, final, f16)
         except Exception as exc:
-            raise RuntimeError(f"rung {rung!r} ({target}) failed: {exc}") from exc
+            raise LadderError(
+                f"rung {rung!r} ({target}) failed: {type(exc).__name__}: {exc}", results
+            ) from exc
         results.append(RungResult(rung, final, "built", _size_bytes(final)))
     return results
 
@@ -173,17 +202,24 @@ def _build_one(variant, target, rung, hf_path, build_dir, final, f16_path) -> No
         build_rung(variant, target, rung, hf_path, build_dir, out=final, f16_path=f16_path)
         return
     partial = final + ".partial"
-    if os.path.exists(partial):
-        shutil.rmtree(partial)
+    if os.path.lexists(partial):
+        _remove(partial)
     try:
         build_rung(variant, target, rung, hf_path, build_dir, out=partial)
-        if os.path.exists(final):  # --force: the new build succeeded, now replace the old one
-            shutil.rmtree(final)
-        os.replace(partial, final)
     except BaseException:
-        if os.path.exists(partial):
+        if os.path.lexists(partial):
             shutil.rmtree(partial, ignore_errors=True)
         raise
+    # The new build is finished and is never deleted from here on. --force swaps it in by
+    # moving the old rung aside first, so no step can destroy both the old and the new one.
+    old = final + ".old"
+    if os.path.lexists(final):
+        if os.path.lexists(old):
+            _remove(old)
+        os.replace(final, old)
+    os.replace(partial, final)
+    if os.path.lexists(old):
+        _remove(old)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -199,15 +235,32 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--build-dir", default=os.environ.get("BUILD_DIR", "./models/build"))
     p.add_argument("--force", action="store_true", help="Rebuild rungs that already exist.")
+    p.add_argument(
+        "--disk-margin", type=float, default=DISK_MARGIN,
+        help=f"Free-disk safety factor on the estimate (default {DISK_MARGIN}); lowering it "
+        "is your call, the estimate is a floor.",
+    )
     args = p.parse_args(argv)
 
-    rungs = list(RUNGS) if args.rungs == "all" else [r.strip() for r in args.rungs.split(",")]
-    results = run_ladder(
-        args.variant, args.target, rungs, args.hf_path, args.build_dir, force=args.force
-    )
-    for r in results:
-        size = f"{r.size_bytes / 1e9:.2f} GB (measured)" if r.size_bytes is not None else "?"
-        print(f"[{args.variant}] {r.rung} ({args.target}) {r.status}: {r.path}  {size}")
+    rungs = list(RUNGS) if args.rungs.strip() == "all" else [
+        r.strip() for r in args.rungs.split(",")
+    ]
+
+    def show(results: list[RungResult]) -> None:
+        for r in results:
+            size = f"{r.size_bytes / 1e9:.2f} GB (measured)" if r.size_bytes is not None else "?"
+            print(f"[{args.variant}] {r.rung} ({args.target}) {r.status}: {r.path}  {size}")
+
+    try:
+        results = run_ladder(
+            args.variant, args.target, rungs, args.hf_path, args.build_dir,
+            force=args.force, disk_margin=args.disk_margin,
+        )
+    except LadderError as exc:
+        show(exc.results)  # what finished before the failure
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    show(results)
     return 0
 
 
