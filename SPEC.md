@@ -44,7 +44,7 @@ gemma-4-local/
 │   │   ├── mlx_runtime.py        Load + generate via mlx-lm; per-token timestamps.
 │   │   ├── llamacpp_runtime.py   Drive llama-cli / llama-server; parse per-token timing.
 │   │   └── base.py               The runtime interface every backend implements (load, generate, timings).
-│   ├── memory.py                 Peak resident memory + live sampling (psutil); flags the 32GB spill point.
+│   ├── memory.py                 Peak resident memory, swap and pressure sampling; spill is an observed swap increase or pressure rise.
 │   ├── concurrency.py            Ramp concurrent requests; report max users under a stated p95 ms/token budget.
 │   ├── power.py                  Read wall/GPU power during a run (powermetrics) for the energy-per-token term.
 │   ├── cost.py                   The FACTS §7 crossover: local $/1M-token + break-even N vs each API row.

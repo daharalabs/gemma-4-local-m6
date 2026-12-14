@@ -185,6 +185,10 @@ class LlamaCppRuntime(Runtime):
             per_token_ms=per_token_ms,
         )
 
+    def memory_pids(self) -> list[int]:
+        proc = self._proc
+        return [proc.pid] if proc is not None and proc.poll() is None else []
+
     def close(self) -> None:
         proc, self._proc = self._proc, None  # clear first: close() is idempotent
         if proc is not None and proc.poll() is None:

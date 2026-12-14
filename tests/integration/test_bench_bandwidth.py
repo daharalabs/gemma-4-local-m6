@@ -44,7 +44,7 @@ def _args(**over) -> argparse.Namespace:
 
 
 def test_refuses_before_loading_a_runtime(monkeypatch):
-    def refuse(override):
+    def refuse(override, runner=None):
         raise BandwidthUnknownError("memory bandwidth unknown: pass --bandwidth-gb-s")
 
     def must_not_load(*a, **k):
@@ -66,7 +66,7 @@ def test_override_reaches_capture_env_and_runtime_is_closed(monkeypatch):
 
     monkeypatch.setattr(bench, "load_runtime", lambda *a, **k: rt)
     monkeypatch.setattr(bench, "capture_env", spy)
-    monkeypatch.setattr(bench, "resolve_bandwidth", lambda override: override or 170)
+    monkeypatch.setattr(bench, "resolve_bandwidth", lambda override, runner=None: override or 170)
     monkeypatch.setattr(bench, "PowerSampler", _Sampler)
     monkeypatch.setattr(bench, "MemorySampler", _Sampler)
     with pytest.raises(_Stop):

@@ -13,8 +13,9 @@ SCHEMA_MD = (Path(__file__).resolve().parents[2] / "results" / "SCHEMA.md").read
 def test_schema_md_example_matches_code_version():
     m = re.search(r'"schema_version":\s*"([^"]+)"', SCHEMA_MD)
     assert m
-    assert m.group(1) == Report.__dataclass_fields__["schema_version"].default == "1.1"
+    assert m.group(1) == Report.__dataclass_fields__["schema_version"].default == "1.2"
 
 
-def test_schema_md_has_a_changelog_for_1_1():
+def test_schema_md_has_a_changelog_for_1_1_and_1_2():
     assert "1.0 → 1.1" in SCHEMA_MD
+    assert "1.1 → 1.2" in SCHEMA_MD

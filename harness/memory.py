@@ -1,77 +1,256 @@
-"""Peak resident memory and the spill point (the reference machine's 32GB).
+"""Peak resident memory and the spill signal.
 
 "The weights fit" is not "the run fits" (FACTS §6). The KV cache and runtime overhead
-push the resident set above the weight number, and on a 32GB machine there is a
-context length or a concurrency level where it crosses the line and the OS starts
-swapping. This module measures the real peak with psutil and reports where the spill
-happens, rather than trusting the weights-only arithmetic.
+push the resident set above the weight number, and past some point the OS starts
+swapping. Design §9 defines **spill** as *observed swap increase or memory-pressure rise
+during the run*, reported next to peak RSS and the Metal recommended working set (when MLX
+exposes it). Physical memory alone is not the line, and a resident set cannot exceed RAM:
+once the OS swaps, the resident set shrinks, so "peak RSS > RAM" would never fire.
+
+All sizes here are decimal GB (bytes / 1e9). Swap is system-wide, and this machine can be
+shared with other jobs, so the swap signal is the largest rise above the running minimum
+seen during the run (another job freeing swap does not hide this run's growth); it still
+cannot tell whose pages were swapped. Pressure is only a "rise" if the run starts at level
+1. macOS compresses memory before it swaps, so a compressor-bound run can show neither
+signal: the compressor and ``kern.memorystatus_level`` readings are recorded but never decide.
 """
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
+import os
 import threading
 import time
-from dataclasses import dataclass
+import warnings
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
 
 import psutil
 
+from .hardware import sysctl
 from .references import REFERENCE_UNIFIED_MEMORY_GB
 from .roofline import BYTES_PER_GB, kv_cache_bytes
+
+PRESSURE_KEY = "kern.memorystatus_vm_pressure_level"  # 1 normal, 2 warn, 4 critical
+LEVEL_KEY = "kern.memorystatus_level"  # raw, non-deciding
+COMPRESSOR_KEY = "vm.compressor.segment.total"  # raw, non-deciding
+
+
+def read_sysctl_int(name: str) -> int | None:
+    """An integer sysctl through ``sysctlbyname`` (no subprocess, so no fork in a timed loop).
+
+    ``None`` off macOS or when the key is missing or unreadable.
+    """
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c"))
+        value = ctypes.c_int(0)
+        size = ctypes.c_size_t(ctypes.sizeof(value))
+        rc = libc.sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, 0)
+    except (OSError, AttributeError, TypeError):
+        return None
+    return int(value.value) if rc == 0 else None
+
+
+def read_pressure_level() -> int | None:
+    return read_sysctl_int(PRESSURE_KEY)
+
+
+def metal_reset() -> None:
+    """Zero the Metal peak counter so the next read covers only this run (MLX only)."""
+    try:
+        import mlx.core as mx
+
+        try:
+            mx.reset_peak_memory()
+        except AttributeError:
+            mx.metal.reset_peak_memory()
+    except Exception:
+        return
+
+
+def metal_read() -> tuple[float | None, float | None]:
+    """(Metal peak GB since the last reset, Metal recommended working set GB), or Nones."""
+    try:
+        import mlx.core as mx
+
+        try:
+            peak = mx.get_peak_memory()
+            info = mx.device_info()
+        except AttributeError:
+            peak = mx.metal.get_peak_memory()
+            info = mx.metal.device_info()
+        recommended = info.get("max_recommended_working_set_size")
+        return (
+            round(peak / BYTES_PER_GB, 3),
+            round(recommended / BYTES_PER_GB, 3) if recommended else None,
+        )
+    except Exception:
+        return None, None
+
+
+def memory_limit(arg: float | None, runner=sysctl) -> tuple[float | None, float | None, str]:
+    """(limit_gb, memory_total_gb, source) for the headroom line.
+
+    An explicit value is a what-if (``--memory-limit-gb 24`` emulates a smaller machine);
+    otherwise the detected ``hw.memsize`` in decimal GB. If it cannot be read the limit is
+    ``None`` with a warning, never a silent 32 GB.
+    """
+    if arg is not None:
+        if arg <= 0:
+            raise ValueError(f"--memory-limit-gb must be positive, got {arg}")
+        raw = runner("hw.memsize")
+        total = int(raw) / BYTES_PER_GB if raw and str(raw).strip().isdigit() else None
+        return arg, total, "what-if"
+    raw = runner("hw.memsize")
+    if raw and str(raw).strip().isdigit():
+        total = int(raw) / BYTES_PER_GB
+        return total, total, "detected"
+    warnings.warn(
+        "hw.memsize is unreadable: the memory limit and headroom are reported as null "
+        "(no assumed size)",
+        stacklevel=2,
+    )
+    return None, None, "unavailable"
 
 
 @dataclass
 class MemoryReading:
     peak_rss_gb: float
-    limit_gb: float
+    rss_scope: str  # "process-tree" or "client-only"
+    metal_peak_gb: float | None
+    metal_recommended_working_set_gb: float | None
+    memory_total_gb: float | None
+    limit_gb: float | None
+    limit_source: str  # "detected", "what-if" or "unavailable"
+    headroom_gb: float | None
+    headroom_basis: str | None
+    over_limit: bool | None
+    swap_start_gb: float
+    swap_min_gb: float
+    swap_peak_gb: float
+    swap_increase_gb: float
+    swap_tolerance_gb: float
+    pressure_start: int | None
+    pressure_peak: int | None
+    memorystatus_level_start: int | None
+    memorystatus_level_end: int | None
+    compressor_segments_start: int | None
+    compressor_segments_end: int | None
     spilled: bool
-    headroom_gb: float
-    samples: int
+
+    def as_dict(self) -> dict:
+        return asdict(self)
 
 
 class MemorySampler:
-    """Samples a process's resident set on a background thread and keeps the peak.
+    """Samples resident memory, swap and pressure on a background thread.
 
-    Pass the pid of the process under load. For the in-process MLX path that is the
-    current process; for the llama.cpp path it is the llama-server pid. Children are
-    included so a spawned worker's memory is counted too.
+    ``pids_fn`` is called at every sample, so a server started after the sampler (a spawned
+    llama-server appears only inside ``load``) is picked up; an empty result means the current
+    process. Children are included. Pass ``rss_scope="client-only"`` when the model lives in
+    a process the sampler cannot see (an attached llama-server), so nobody reads the client's
+    few hundred MB as the model's footprint.
     """
 
     def __init__(
         self,
-        pid: int | None = None,
+        pids_fn: Callable[[], Sequence[int]] | None = None,
         interval_s: float = 0.1,
-        limit_gb: float = REFERENCE_UNIFIED_MEMORY_GB,
+        pressure_interval_s: float = 1.0,
+        limit_gb: float | None = None,
+        limit_source: str = "unavailable",
+        memory_total_gb: float | None = None,
+        rss_scope: str = "process-tree",
+        swap_tolerance_gb: float = 0.1,
+        swap_probe: Callable[[], object] = psutil.swap_memory,
+        pressure_probe: Callable[[], int | None] = read_pressure_level,
+        level_probe: Callable[[], int | None] = lambda: read_sysctl_int(LEVEL_KEY),
+        compressor_probe: Callable[[], int | None] = lambda: read_sysctl_int(COMPRESSOR_KEY),
+        metal_reset: Callable[[], None] | None = None,
+        metal_read: Callable[[], tuple[float | None, float | None]] | None = None,
     ):
-        self.proc = psutil.Process(pid) if pid else psutil.Process()
+        self.pids_fn = pids_fn
         self.interval_s = interval_s
+        self.pressure_interval_s = pressure_interval_s
         self.limit_gb = limit_gb
-        self._peak_bytes = 0
-        self._samples = 0
+        self.limit_source = limit_source
+        self.memory_total_gb = memory_total_gb
+        self.rss_scope = rss_scope
+        self.swap_tolerance_gb = swap_tolerance_gb
+        self._swap_probe = swap_probe
+        self._pressure_probe = pressure_probe
+        self._level_probe = level_probe
+        self._compressor_probe = compressor_probe
+        self._metal_reset = metal_reset
+        self._metal_read = metal_read
+        self._peak_rss_bytes = 0
+        self._swap_start: float | None = None
+        self._swap_min = float("inf")
+        self._swap_peak = 0.0
+        self._swap_increase = 0.0
+        self._pressure_start: int | None = None
+        self._pressure_peak: int | None = None
+        self._level = [None, None]
+        self._compressor = [None, None]
+        self._last_pressure = float("-inf")
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    # --- one sample ---------------------------------------------------------------------
     def _rss_bytes(self) -> int:
+        pids = list(self.pids_fn() or []) if self.pids_fn else []
+        roots = pids or [os.getpid()]
+        seen: set[int] = set()
         total = 0
-        try:
-            total += self.proc.memory_info().rss
-            for child in self.proc.children(recursive=True):
+        for pid in roots:
+            try:
+                proc = psutil.Process(pid)
+                family = [proc, *proc.children(recursive=True)]
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+            for p in family:
+                if p.pid in seen:
+                    continue
+                seen.add(p.pid)
                 try:
-                    total += child.memory_info().rss
+                    total += p.memory_info().rss
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            pass
         return total
 
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            self._peak_bytes = max(self._peak_bytes, self._rss_bytes())
-            self._samples += 1
-            time.sleep(self.interval_s)
+    def _sample(self, now: float, first: bool = False, final: bool = False) -> None:
+        self._peak_rss_bytes = max(self._peak_rss_bytes, self._rss_bytes())
+        swap_gb = float(self._swap_probe().used) / BYTES_PER_GB
+        if self._swap_start is None:
+            self._swap_start = swap_gb
+        self._swap_min = min(self._swap_min, swap_gb)
+        self._swap_peak = max(self._swap_peak, swap_gb)
+        self._swap_increase = max(self._swap_increase, swap_gb - self._swap_min)
+        if first or final or now - self._last_pressure >= self.pressure_interval_s:
+            self._last_pressure = now
+            level = self._pressure_probe()
+            if first:
+                self._pressure_start = level
+                self._level[0] = self._level_probe()
+                self._compressor[0] = self._compressor_probe()
+            if level is not None:
+                self._pressure_peak = level if self._pressure_peak is None else max(
+                    self._pressure_peak, level
+                )
+            if final:
+                self._level[1] = self._level_probe()
+                self._compressor[1] = self._compressor_probe()
 
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval_s):
+            self._sample(time.monotonic())
+
+    # --- context manager ----------------------------------------------------------------
     def __enter__(self) -> MemorySampler:
-        self._peak_bytes = self._rss_bytes()
-        self._samples = 1
+        if self._metal_reset:
+            self._metal_reset()
+        self._sample(time.monotonic(), first=True)
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         return self
@@ -80,15 +259,56 @@ class MemorySampler:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=2)
+        self._sample(time.monotonic(), final=True)  # a peak after the last interval still counts
 
+    # --- result -------------------------------------------------------------------------
     def reading(self) -> MemoryReading:
-        peak_gb = self._peak_bytes / BYTES_PER_GB
+        peak_rss = self._peak_rss_bytes / BYTES_PER_GB
+        metal_peak, recommended = (None, None)
+        if self._metal_read:
+            metal_peak, recommended = self._metal_read()
+        footprint = max(peak_rss, metal_peak or 0.0)
+
+        if self.limit_source == "what-if" and self.limit_gb is not None:
+            headroom, basis = self.limit_gb - footprint, "what-if-limit"
+        elif recommended is not None:
+            headroom, basis = recommended - footprint, "metal-recommended-working-set"
+        elif self.memory_total_gb is not None:
+            headroom, basis = self.memory_total_gb - footprint, "memory-total"
+        else:
+            headroom, basis = None, None
+
+        swap_start = self._swap_start if self._swap_start is not None else 0.0
+        pressure_rose = (
+            self._pressure_start == 1
+            and self._pressure_peak is not None
+            and self._pressure_peak > 1
+        )
         return MemoryReading(
-            peak_rss_gb=round(peak_gb, 3),
-            limit_gb=self.limit_gb,
-            spilled=peak_gb > self.limit_gb,
-            headroom_gb=round(self.limit_gb - peak_gb, 3),
-            samples=self._samples,
+            peak_rss_gb=round(peak_rss, 3),
+            rss_scope=self.rss_scope,
+            metal_peak_gb=metal_peak,
+            metal_recommended_working_set_gb=recommended,
+            memory_total_gb=(
+                None if self.memory_total_gb is None else round(self.memory_total_gb, 3)
+            ),
+            limit_gb=None if self.limit_gb is None else round(self.limit_gb, 3),
+            limit_source=self.limit_source,
+            headroom_gb=None if headroom is None else round(headroom, 3),
+            headroom_basis=basis,
+            over_limit=None if self.limit_gb is None else footprint > self.limit_gb,
+            swap_start_gb=round(swap_start, 3),
+            swap_min_gb=round(0.0 if self._swap_min == float("inf") else self._swap_min, 3),
+            swap_peak_gb=round(self._swap_peak, 3),
+            swap_increase_gb=round(self._swap_increase, 3),
+            swap_tolerance_gb=self.swap_tolerance_gb,
+            pressure_start=self._pressure_start,
+            pressure_peak=self._pressure_peak,
+            memorystatus_level_start=self._level[0],
+            memorystatus_level_end=self._level[1],
+            compressor_segments_start=self._compressor[0],
+            compressor_segments_end=self._compressor[1],
+            spilled=self._swap_increase > self.swap_tolerance_gb or pressure_rose,
         )
 
 
@@ -102,13 +322,13 @@ def spill_context_length(
     limit_gb: float = REFERENCE_UNIFIED_MEMORY_GB,
     overhead_gb: float = 2.0,
 ) -> int:
-    """Estimate the context length at which weights + KV cache cross the limit.
+    """Estimate the context length at which weights + KV cache cross a memory limit.
 
     A [DERIVED] estimate, not a measurement: it uses the FACTS §6 KV formula and a flat
-    overhead allowance for activations and the runtime. The harness confirms the real
-    spill point by sampling peak RSS while it ramps the context. Returns the largest
-    ``seq_len`` (a whole number of tokens) that still fits, or 0 if the weights alone
-    already exceed the limit.
+    overhead allowance for activations and the runtime. Nothing calls it today; the harness
+    reports the *observed* spill instead (see the module docstring). ``limit_gb`` is a
+    decimal-GB figure like the weights; the default is the marketing size, not ``hw.memsize``.
+    Returns the largest ``seq_len`` that still fits, or 0 if the weights alone exceed it.
     """
     budget_bytes = (limit_gb - weight_gb - overhead_gb) * BYTES_PER_GB
     if budget_bytes <= 0:

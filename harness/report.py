@@ -9,6 +9,7 @@ shipping. The human-readable table is a convenience; results.json is the record.
 from __future__ import annotations
 
 import json
+import os
 import platform
 import sys
 import warnings
@@ -107,6 +108,7 @@ class Run:
     stdev: float | None = None
     n_iters: int | None = None
     raw_timings: list[float] | None = None
+    iterations: list[float] | None = None  # every iteration's value (value is their median)
     label: str = "MEASURE"
 
 
@@ -115,12 +117,16 @@ class Report:
     env: Env
     runs: list[Run] = field(default_factory=list)
     derived: dict = field(default_factory=dict)
-    schema_version: str = "1.1"
+    observed: dict = field(default_factory=dict)  # readings taken during the run: [MEASURE]
+    protocol: dict = field(default_factory=dict)  # what was run, so the protocol is checkable
+    schema_version: str = "1.2"
 
     labels: dict = field(
         default_factory=lambda: {
             "published": ["quality benchmark scores are from the model card, cited in FACTS.md §3"],
-            "measure": ["every field in runs[] was measured on this machine by this harness"],
+            "measure": [
+                "every field in runs[] and observed{} was measured on this machine by this harness"
+            ],
             "derived": [
                 "everything in derived[] is arithmetic on a published or measured value; "
                 "a ceiling or an estimate, not an observation"
@@ -138,14 +144,27 @@ class Report:
             "env": asdict(self.env),
             "runs": [asdict(r) for r in self.runs],
             "derived": self.derived,
+            "observed": self.observed,
+            "protocol": self.protocol,
             "labels": self.labels,
         }
 
     def write(self, path: str) -> None:
         """Validate the envelope, then write results.json. Raises if incomplete."""
         self.env.validate()
-        with open(path, "w") as f:
-            json.dump(self.to_dict(), f, indent=2)
+        try:
+            # Serialize first: NaN/inf is invalid JSON, and a failure here must not leave a
+            # half-written file behind.
+            text = json.dumps(self.to_dict(), indent=2, allow_nan=False)
+        except ValueError as exc:
+            raise ValueError(
+                f"refusing to write results: a value is NaN or infinite ({exc}). "
+                "A run that produced no tokens has no measurement."
+            ) from exc
+        tmp = f"{path}.tmp"
+        with open(tmp, "w") as f:
+            f.write(text + "\n")
+        os.replace(tmp, path)
 
     def human_table(self) -> str:
         """A terminal-friendly summary. The reproducibility line comes first on
@@ -166,6 +185,15 @@ class Report:
             lines.append(
                 f"  {r.model:<8} {r.quant_detail:<12} {r.metric:<20} "
                 f"{r.value:>12.3f} {stdev:>10}  [{r.label}]"
+            )
+        if self.observed.get("memory"):
+            m = self.observed["memory"]
+            lines.append("")
+            lines.append(
+                "  observed memory: "
+                f"peak RSS {m.get('peak_rss_gb')} GB ({m.get('rss_scope')}), "
+                f"swap increase {m.get('swap_increase_gb')} GB, "
+                f"spilled: {'yes' if m.get('spilled') else 'no'}"
             )
         if self.derived:
             lines.append("")

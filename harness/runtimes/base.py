@@ -106,5 +106,13 @@ class Runtime(abc.ABC):
     def cold_start_seconds(self) -> float | None:
         return self._cold_start_s
 
+    def memory_pids(self) -> list[int]:
+        """Pids of processes outside this one that hold the model (a spawned server).
+
+        Read at every memory sample, so a process started inside ``load`` is picked up.
+        An empty list means the current process holds the model.
+        """
+        return []
+
     def close(self) -> None:  # noqa: B027  (optional cleanup hook; the default is a no-op)
         """Release any resources (a spawned server, a loaded model). Default no-op."""
