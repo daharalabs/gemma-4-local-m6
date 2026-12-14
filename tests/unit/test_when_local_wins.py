@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from analysis.when_local_wins import main, verdict
+from analysis.when_local_wins import KNOWN_SCHEMAS, main, verdict
 
 
 def _data() -> dict:
@@ -159,3 +159,10 @@ def test_pressure_readings_and_their_limits_are_shown():
 
 def test_the_tolerance_is_called_provisional():
     assert "provisional" in verdict(_data())
+
+
+@pytest.mark.parametrize("version", sorted(KNOWN_SCHEMAS))
+def test_the_reader_accepts_every_known_schema_version(version):
+    data = _data()
+    data["schema_version"] = version
+    assert "Latency" in verdict(data)

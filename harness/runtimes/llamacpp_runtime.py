@@ -42,6 +42,7 @@ class LlamaCppRuntime(Runtime):
         n_ctx: int = 4096,
         n_gpu_layers: int = -1,
         port: int = 8080,
+        n_parallel: int | None = None,
     ) -> None:
         super().__init__()
         self.server_url = (server_url or os.environ.get("LLAMA_SERVER_URL") or f"http://127.0.0.1:{port}").rstrip("/")
@@ -51,6 +52,9 @@ class LlamaCppRuntime(Runtime):
         self.n_ctx = n_ctx
         self.n_gpu_layers = n_gpu_layers
         self.port = port
+        # Slots a spawned server runs (-np). ``n_ctx`` stays the context PER slot: llama-server
+        # divides -c between its slots, so -c is scaled. None leaves the server's own default.
+        self.n_parallel = n_parallel
         self._proc: subprocess.Popen | None = None
         self._attached = False
 
@@ -89,6 +93,68 @@ class LlamaCppRuntime(Runtime):
         except requests.RequestException:
             return False
 
+    def total_slots(self) -> int | None:
+        """The server's slot count from ``GET /props`` (``total_slots``); None if it says nothing.
+
+        Best-effort: a missing endpoint, a build without the field or any HTTP error is None,
+        never a guess.
+        """
+        try:
+            r = requests.get(f"{self.server_url}/props", timeout=5)
+            r.raise_for_status()
+            slots = r.json().get("total_slots")
+        except (requests.RequestException, ValueError, AttributeError):
+            return None
+        valid = isinstance(slots, int) and not isinstance(slots, bool) and slots > 0
+        return slots if valid else None
+
+    def _payload(self, prompt: str, max_tokens: int, temperature: float, stream: bool) -> dict:
+        payload = {
+            "model": "gemma-4-local",
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": stream,
+            # TTFT must be a real prefill, not a prompt-cache hit from the warm-up generation.
+            "cache_prompt": False,
+        }
+        if stream:
+            payload["stream_options"] = {"include_usage": True}
+        return payload
+
+    def cache_check(self, prompt: str) -> dict:
+        """Does the server honour ``cache_prompt: false``? Send one request twice and look.
+
+        Both are non-streaming, one token, ``cache_prompt: false``. ``bypassed`` is True only
+        when both replies carry a ``timings`` object and the second reports ``cache_n == 0``,
+        False when it reports a cache hit, and None (unknown) when the server gave no
+        ``timings`` or failed: absence of evidence is never reported as a bypass.
+        """
+        out: dict = {
+            "first_cache_n": None, "second_cache_n": None, "second_prompt_n": None,
+            "bypassed": None,
+        }
+        try:
+            timings = []
+            for _ in range(2):
+                resp = requests.post(
+                    f"{self.server_url}/v1/chat/completions",
+                    json=self._payload(prompt, 1, 0.0, stream=False),
+                    timeout=600,
+                )
+                resp.raise_for_status()
+                timings.append(resp.json().get("timings"))
+        except (requests.RequestException, ValueError) as exc:
+            return {**out, "error": type(exc).__name__}
+        first, second = timings
+        if isinstance(first, dict) and isinstance(second, dict):
+            out["first_cache_n"] = first.get("cache_n")
+            out["second_cache_n"] = second.get("cache_n")
+            out["second_prompt_n"] = second.get("prompt_n")
+            if isinstance(out["second_cache_n"], int):
+                out["bypassed"] = out["second_cache_n"] == 0
+        return out
+
     def _load(self, model_path: str, **kwargs) -> None:
         model_path = model_path or self.model_path
         if not self.spawn:
@@ -107,9 +173,11 @@ class LlamaCppRuntime(Runtime):
             "-m", model_path,
             "--host", "127.0.0.1",
             "--port", str(self.port),
-            "-c", str(self.n_ctx),
+            "-c", str(self.n_ctx * (self.n_parallel or 1)),
             "-ngl", str(self.n_gpu_layers),
         ]
+        if self.n_parallel:
+            cmd += ["-np", str(self.n_parallel)]
         self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # Poll health so base.load() times the real weights-into-memory cold start.
         deadline = time.perf_counter() + 300
@@ -135,20 +203,12 @@ class LlamaCppRuntime(Runtime):
         if not self._loaded:
             raise RuntimeError("call load() before generate()")
 
-        payload = {
-            "model": "gemma-4-local",
-            "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            # TTFT must be a real prefill, not a prompt-cache hit from the warm-up generation.
-            "cache_prompt": False,
-        }
+        payload = self._payload(prompt, max_tokens, temperature, stream=True)
         per_token_ms: list[float] = []
         pieces: list[str] = []
         prompt_tokens = 0
         completion_tokens = 0
+        server_timings: dict | None = None
 
         last = time.perf_counter()
         with requests.post(
@@ -165,6 +225,8 @@ class LlamaCppRuntime(Runtime):
                 if data == "[DONE]":
                     break
                 chunk = json.loads(data)
+                if isinstance(chunk.get("timings"), dict):
+                    server_timings = chunk["timings"]
                 usage = chunk.get("usage")
                 if usage:
                     prompt_tokens = usage.get("prompt_tokens", prompt_tokens)
@@ -185,6 +247,7 @@ class LlamaCppRuntime(Runtime):
             prompt_tokens=prompt_tokens,
             generated_tokens=completion_tokens or len(per_token_ms),
             per_token_ms=per_token_ms,
+            server_timings=server_timings,
         )
 
     def memory_pids(self) -> list[int]:

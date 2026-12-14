@@ -134,7 +134,7 @@ class Report:
     derived: dict = field(default_factory=dict)
     observed: dict = field(default_factory=dict)  # readings taken during the run: [MEASURE]
     protocol: dict = field(default_factory=dict)  # what was run, so the protocol is checkable
-    schema_version: str = "1.2"
+    schema_version: str = "1.3"
 
     labels: dict = field(
         default_factory=lambda: {

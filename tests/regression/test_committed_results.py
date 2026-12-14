@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from analysis.when_local_wins import KNOWN_SCHEMAS
 from harness.compare import within_stdev
 from harness.report import Env
-from harness.report import Report as _Report
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = ROOT / "results" / "m6-32gb"
@@ -44,7 +44,8 @@ def test_the_first_real_int4_result_and_its_repeat_are_committed():
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
 def test_a_committed_file_is_a_real_valid_measurement(path):
     data = json.loads(path.read_text())
-    assert data["schema_version"] == _Report.__dataclass_fields__["schema_version"].default
+    # A committed file is never edited, so older versions stay valid (the S6 files are 1.2).
+    assert data["schema_version"] in KNOWN_SCHEMAS
     env = Env(**data["env"])
     env.validate(require_bandwidth=True)
     assert env.runtime != "fake" and env.runtime_version not in ("", "unknown", "fake-1.0")

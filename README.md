@@ -178,10 +178,11 @@ python -m harness.bench --model ./models/build/E4B-mlx-int4 \
 
 # 4. the portable GGUF path (a CPU box or an NVIDIA host; off a Mac drop --require-quiet, it needs pmset)
 python -m quantize.ladder --variant E4B --target gguf --rungs four_bit
-llama-server -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096 &
+# 8 slots of 4096 tokens each: -c is the total the server divides between its slots
+llama-server -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 32768 -np 8 &
 python -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf \
     --variant E4B --runtime llamacpp --quant four_bit --quant-detail Q4_K_M \
-    --concurrency --budget-ms 50 --require-quiet --server-pid $!
+    --concurrency --parallel 8 --budget-ms 50 --require-quiet --server-pid $!
 
 # 5. the verdict and the charts
 python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json

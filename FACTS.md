@@ -325,6 +325,9 @@ is pinned here. Downstream surfaces present them as "measure with the harness," 
   at which the run spills (an observed swap increase or memory-pressure rise, design §9).
 - **Max concurrent users before the latency budget breaks** — ramp batch/concurrency until p95
   TPOT exceeds a stated budget (e.g. 50 ms/token); report the last count that stayed under it.
+  The p95 is taken over the pooled per-token gaps of every request at that level (a level passes
+  only if every request completed), and the ramp only runs against a server with at least that
+  many slots; the harness records `limited_by` (budget, slots or the requested levels).
 - **The crossover** — the local $/1M-token and the break-even token volume vs each API row in §7,
   computed from the measured tokens/sec and the measured wall power (§7 formula).
 

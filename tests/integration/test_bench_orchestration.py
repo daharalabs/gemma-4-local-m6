@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness import bench
+from harness.report import Report
 from harness.runtimes.fake import FakeRuntime
 
 pytestmark = pytest.mark.integration
@@ -55,7 +56,7 @@ def test_main_writes_a_parsed_envelope_runs_observed_and_protocol(tmp_path, runt
     out = tmp_path / "nested" / "dir" / "fake.json"  # the parent directory is created
     assert bench.main(argv(out), RUNNER) == 0
     data = json.loads(out.read_text())
-    assert data["schema_version"] == "1.2"
+    assert data["schema_version"] == Report.__dataclass_fields__["schema_version"].default
     env = data["env"]
     assert (env["chip"], env["runtime"], env["runtime_version"]) == (
         "Apple M6", "fake", "fake-1.0"
