@@ -1,7 +1,8 @@
 """Pull a Gemma 4 variant from Hugging Face and sanity-check its size.
 
 Reads the variant from ``registry.yaml``, downloads it into ``MODEL_DIR``, and checks
-the downloaded size against the expected weight memory from the parameter count.
+the downloaded size against the hub's own file sizes (BF16 from the parameter count only
+as a fallback when the hub lists no sizes) and refuses to start when free disk is too small.
 
 Auth: ``huggingface_hub`` uses ``HF_TOKEN`` from the process environment, else the login
 cached by ``hf auth login``. Nothing here reads ``.env`` and no token is stored in the repo.
@@ -16,7 +17,9 @@ probes every id on the hub (read-only) and lists any fallback it would use.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import os
+import shutil
 import sys
 from dataclasses import dataclass
 
@@ -40,6 +43,20 @@ class AccessResult:
 
 class RepoUnavailableError(RuntimeError):
     """No registry id (primary or fallback) is reachable."""
+
+
+class InsufficientDiskError(RuntimeError):
+    """Free disk is below what the download needs (with margin)."""
+
+    def __init__(self, needed: int, free: int, target: str = "", already: int = 0):
+        self.needed, self.free = needed, free
+        where = f" on the volume of {target}" if target else ""
+        resumed = f" ({already / 1e9:.1f} GB is already in the target)" if already else ""
+        super().__init__(
+            f"not enough free disk{where}: {needed / 1e9:.1f} GB still needed (including a "
+            f"safety margin){resumed}, {free / 1e9:.1f} GB free. Free some space or point "
+            "--model-dir at a bigger disk."
+        )
 
 
 class GatedAccessError(RuntimeError):
@@ -117,18 +134,59 @@ def resolve_repo_id(
 
 
 def expected_full_gb(params_billions: float) -> float:
-    """BF16 weight memory in GB (2 bytes/param), the yardstick for a size check."""
+    """BF16 weight memory in GB (2 bytes/param), the fallback yardstick for a size check."""
     return params_billions * 2.0
 
 
-def dir_size_gb(path: str) -> float:
+def dir_size_bytes(path: str, include_cache: bool = True) -> int:
+    """Bytes under ``path``. With ``include_cache`` the ``.cache/huggingface/download/*.incomplete``
+    partials count (a resumed pull does not fetch those bytes again, so they are already
+    downloaded). Without it the top-level ``.cache`` (hub metadata, not payload) is skipped."""
     total = 0
-    for root, _dirs, files in os.walk(path):
+    for root, dirs, files in os.walk(path):
+        if not include_cache and root == path:
+            dirs[:] = [d for d in dirs if d != ".cache"]
         for name in files:
             fp = os.path.join(root, name)
             if os.path.exists(fp):
                 total += os.path.getsize(fp)
-    return total / 1_000_000_000
+    return total
+
+
+def expected_download_bytes(
+    repo_id: str,
+    estimate_bytes: int,
+    api=None,
+    token: str | None = None,
+    revision: str | None = None,
+) -> tuple[int, str]:
+    """Bytes the pull will fetch: the hub's own file sizes for files matching
+    ``ALLOW_PATTERNS`` (source ``"hub"``), or ``estimate_bytes`` (source ``"bf16-estimate"``)
+    when no file matches or any matching file lacks a size (all or nothing)."""
+    api = api or _make_api()
+    info = api.model_info(repo_id, revision=revision, token=token, files_metadata=True)
+    sizes = [
+        f.size
+        for f in info.siblings or []
+        if any(fnmatch.fnmatch(f.rfilename, pat) for pat in ALLOW_PATTERNS)
+    ]
+    if not sizes or any(sz is None for sz in sizes):
+        return estimate_bytes, "bf16-estimate"
+    return sum(sizes), "hub"
+
+
+def ensure_free_space(
+    expected_bytes: int,
+    target: str,
+    already_bytes: int = 0,
+    margin: float = 0.10,
+    disk_usage=None,
+) -> None:
+    """Refuse when ``free < (expected_bytes - already_bytes) * (1 + margin)``."""
+    free = (disk_usage or shutil.disk_usage)(target).free
+    needed = int(max(expected_bytes - already_bytes, 0) * (1 + margin))
+    if free < needed:
+        raise InsufficientDiskError(needed, free, target, already_bytes)
 
 
 def download(
@@ -138,6 +196,7 @@ def download(
     *,
     api=None,
     downloader=None,
+    disk_usage=None,
 ) -> str:
     """Download ``variant`` into ``model_dir`` and return the local path."""
     from huggingface_hub.errors import GatedRepoError
@@ -159,6 +218,13 @@ def download(
     target = os.path.join(model_dir, variant)
     os.makedirs(target, exist_ok=True)
 
+    want_est = int(expected_full_gb(spec["params_total_b"]) * 1_000_000_000)
+    want, source = expected_download_bytes(
+        repo_id, want_est, api=api, token=token, revision=revision
+    )
+    print(f"Expected download {want / 1e9:.1f} GB (size source: {source})")
+    ensure_free_space(want, target, dir_size_bytes(target), disk_usage=disk_usage)
+
     print(f"Downloading {repo_id} -> {target}")
     try:
         local = downloader(
@@ -173,13 +239,14 @@ def download(
             f"{variant}: gated: accept the license at {_license_url(repo_id)} and retry"
         ) from e
 
-    got = dir_size_gb(local)
-    want = expected_full_gb(spec["params_total_b"])
-    ratio = got / want if want else 0
-    print(f"Downloaded {got:.1f} GB (BF16 weights would be ~{want:.1f} GB; ratio {ratio:.2f})")
-    if got < 0.5 * want:
+    got = dir_size_bytes(local, include_cache=False)
+    print(f"Downloaded {got / 1e9:.1f} GB (expected {want / 1e9:.1f} GB, source: {source})")
+    short = got < want if source == "hub" else got < 0.5 * want
+    if short:
         print(
-            "[warn] downloaded size is well below the BF16 estimate. Either the pull is "
+            "[warn] downloaded size is below what the hub lists: the pull is incomplete"
+            if source == "hub"
+            else "[warn] downloaded size is well below the BF16 estimate. Either the pull is "
             "incomplete or the repo ships a pre-quantized checkpoint. Check before benchmarking.",
             file=sys.stderr,
         )
@@ -237,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
     except GatedAccessError as e:
         print(f"[error] {e}", file=sys.stderr)
         return 4
+    except InsufficientDiskError as e:
+        print(f"[error] {e}", file=sys.stderr)
+        return 2
     return 0
 
 

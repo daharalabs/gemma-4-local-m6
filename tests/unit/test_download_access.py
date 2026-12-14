@@ -6,6 +6,7 @@ No test here touches the network. ``FakeApi`` stands in for ``huggingface_hub.Hf
 from __future__ import annotations
 
 import fnmatch
+from types import SimpleNamespace
 
 import pytest
 from huggingface_hub.errors import GatedRepoError, RepositoryNotFoundError
@@ -24,6 +25,7 @@ class _Info:
     def __init__(self, gated=False, tags=("license:apache-2.0",)):
         self.gated = gated
         self.tags = list(tags)
+        self.siblings = [SimpleNamespace(rfilename="model.safetensors", size=10)]
 
 
 class FakeApi:
