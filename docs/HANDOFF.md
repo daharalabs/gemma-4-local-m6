@@ -4,28 +4,50 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S4 complete; next: S5** (Quantization ladder), first issue **#14** "E4B multimodal conversion spike and ADR".
-Issues #14-#19 are S5; the full list is in `docs/ROADMAP.md`.
+**S5 complete; next: S6** (Bench + report + memory), first issue **#20** "Memory sampler and spill definition".
+Issues #20-#23 are S6; the full list is in `docs/ROADMAP.md`.
 
-Merged in S4: PR #65 (the S4 plan, issue #64), PR #66 (issue #11: `harness/runtimes/fake.py` `FakeRuntime`,
-`load_runtime("fake")`, `bench --runtime fake`), PR #67 (issue #12: `MLXRuntime` tests with a fake `mlx_lm`, plus a
-`hardware` real-E4B smoke test), and the PR that carries this file (issues #13 and #68: llama.cpp runtime tests against a
-local stub server, the attached-server cold-start fix). Earlier: S3 merged PRs #55, #57, #59, #60, #62, #63 (registry
-checks, free-disk check, `verify_local`, the real E4B download).
+Merged in S5: PR #71 (the S5 plan, issue #70), PR #72 (#14: the conversion spike, `docs/adr/0001-e4b-conversion.md`,
+`results/s5-spike-evidence.txt`), PR #73 (#15: MLX converter tests), PR #74 (#16: GGUF converter tests), PR #75 (#18: AWQ/GPTQ
+fakes), PR #76 (#17: the ladder), PR #77 (#19: the six real E4B rungs, `results/s5-e4b-rungs.txt`), and the PR that carries this
+file (#78, the approved mlx-community cross-check, `results/s5-mlx-community-cross-check.txt`). Earlier: S4 merged PRs #65-#69.
 
 The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified against the hub's file list,
-git-ignored). Nothing else is downloaded: 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
+git-ignored). Besides the E4B weights, the only other download is the labelled mlx-community cross-check in `models/build/crosscheck-gemma-4-e4b-it-4bit` (5.2 GB, not a rung). 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
 
 Open for Sourav (design §10): machine price, currency and electricity rate for the cost verdict (blocks
 S7); where, if anywhere, the deck is published (needed at S11).
 
-What exists after S4: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; coverage floor 63 (measured 63.68%; both
-`fail_under` and `BASELINE_COVERAGE_FLOOR` are 63); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
-issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68); the M6 reference machine everywhere, with M4 only as labelled
+What exists after S5: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 77 (measured 77.70%; both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 77); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68, #70, #78); the M6 reference machine everywhere, with M4 only as labelled
 historical comparison.
 
 ## Gotchas
+- **The ladder (S5).** All six E4B rungs exist in `models/build/` (git-ignored): `E4B-mlx-bf16` 14.96 GB, `E4B-mlx-int8` 7.96 GB,
+  `E4B-mlx-int4` 4.23 GB, `E4B-F16.gguf` 15.05 GB, `E4B-Q8_0.gguf` 8.00 GB, `E4B-Q4_K_M.gguf` 5.33 GB (measured, `results/s5-e4b-rungs.txt`).
+  They are text-only (ADR 0001: mlx_lm drops the vision/audio towers; no mmproj). Use `quantize.ladder.rung_path()` for names;
+  the full MLX rung is **bf16** (not fp16). `python -m quantize.ladder --variant E4B --target mlx|gguf --rungs all|four_bit,...`
+  skips finished rungs, builds MLX into `<rung>.partial` and moves it in, GGUF files are atomic inside `gguf_convert`, `--force`
+  rebuilds (old rung moved aside, never deleted before the new one is in place), `--disk-margin` (default 1.20) adjusts the
+  free-disk check, a failure raises `LadderError` carrying the finished rungs. The estimate is [DERIVED] and is a floor for 4-bit
+  rungs only (Q4_K_M measured 5.33 GB against 4.0).
+- **GGUF tooling lives in `tools/` (git-ignored).** The convert script is a sparse fetch of llama.cpp commit
+  `1579b02545274244eb159d204218d8dfab37baf0` (the Homebrew build 12977) in `tools/llama.cpp`, run by the isolated
+  `tools/venv-gguf` (transformers 5.27.1; the script's pinned 4.57.6 cannot read this model's tokenizer config). Run the GGUF
+  ladder with `LLAMA_CPP_DIR=tools/llama.cpp LLAMA_CONVERT_PYTHON=tools/venv-gguf/bin/python` (setup commands in
+  `results/s5-spike-evidence.txt`). Nothing loads `.env`.
+- **Shared, resource-hungry machine.** During S5 the M6 also ran Sourav's other jobs (a 35B Qwen `llama-server` on :8080 and an
+  era-v5 eval Python): swap grew to 58 GB, free disk fell from 57 GiB to 5.7 GiB, and one `mlx_lm.convert` hit a Metal GPU
+  timeout (a re-run passed). Before any build or benchmark check `df -h .`, `sysctl vm.swapusage`, `pgrep -fl llama-server`.
+  **S6 and later benchmarks must run with those other jobs stopped** (design §9: other apps closed), or the numbers are not clean.
+- **Fakes encode API beliefs.** The AWQ/GPTQ tests (`awq`, `gptqmodel`, `datasets` fakes) and the MLX converter fake accept any
+  keyword arguments; the real signatures were not verified for AWQ/GPTQ (a design §2 non-goal). The `mlx_lm.convert` keyword names
+  are pinned by a `hardware`-marked test. Evidence files under `results/*.txt` and `docs/adr/*.md` are drift-scanned: never paste
+  raw tool output (llama-quantize's per-tensor `[ n/ N]` progress trips the banned-number regex).
+- **Not done in S5, left standing:** the 720-vs-719 GGUF/source tensor count difference was not investigated; tower absence was
+  counted on the INT4 output only (other rungs inferred from sizes); `.env.example` gained only the optional `LLAMA_CONVERT_PYTHON`.
 - **Runtime layer (S4).** `FakeRuntime` (`harness/runtimes/fake.py`) is deterministic with synthetic timings
   (40, 10, 10, 10, 10 ms): test inputs, never evidence. `bench.main` refuses `--runtime fake` with any `--out` under
   `results/` (casefolded; APFS is case-insensitive). The stub llama-server is `StubLlamaServer` in
