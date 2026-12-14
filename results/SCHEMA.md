@@ -95,7 +95,7 @@ All sizes are decimal GB (bytes / 1e9).
 
 ## `observed.power` — on-die power during the timed generations `[MEASURE]`
 
-Written for every run, so a missing number always has a reason. `bench --power auto|sudo|off` (default `auto`) chooses how powermetrics is run: `auto` only if the process is already root, `sudo` as `sudo -n powermetrics ...` (the operator primes the credential with `sudo -v`; Python and the results file stay non-root; bench checks `sudo -n true` before the model loads and again before sampling, so a lapsed credential never costs a finished run), `off` not at all. The sampler wraps the batch-1 iterations only (the energy per token that pairs with the batch-1 tokens/s the cost crossover uses), not the load, the warm-up or the concurrency ramp.
+Written for every run, so a missing number always has a reason. `bench --power auto|sudo|off` (default `auto`) chooses how powermetrics is run: `auto` only if the process is already root, `sudo` as `sudo -n powermetrics ...` (the operator primes the credential with `sudo -v`; Python and the results file stay non-root; bench checks `sudo -n true` before the model loads and again before sampling, so a lapsed credential never costs a finished run), `off` not at all. The sampler wraps the batch-1 iterations only (the energy per token that pairs with the batch-1 tokens/s the cost crossover uses), not the load, the warm-up or the concurrency ramp. `window_s` starts once powermetrics is known to be running (the `sudo -n` startup check lasts under one sample), so no idle lead-in is sampled before the first generation.
 
 **It is on-die CPU + GPU + ANE power from powermetrics, not wall power** (no display, SSD, RAM rails, charging or PSU loss), and it includes whatever else is running on the chip, so it needs the same quiet machine as the timings. `scope` says so in the file.
 
@@ -104,12 +104,14 @@ Keys: `status`, `detail`, `avg_watts`, `samples`, `interval_ms`, `window_s`, `ex
 | `status` | Meaning |
 |---|---|
 | `measured` | Enough samples arrived: `avg_watts`, `min_watts` and `max_watts` are set and `env.power_source` is `"powermetrics"`. |
-| `not-installed` | No `powermetrics` binary. |
+| `not-installed` | No `powermetrics` binary, or it could not be started in `auto` mode (`detail` names the exception). |
 | `not-root` | `auto` mode and this process is not root; powermetrics was not started. |
-| `sudo-unavailable` | `sudo` mode and the `sudo -n powermetrics` child exited at once (usually a password was needed); `detail` is the first line of its stderr. |
+| `sudo-unavailable` | `sudo` mode and the `sudo -n powermetrics` child exited at once (usually a password was needed) or could not be started; `detail` is the first line of its stderr or the exception. |
 | `no-samples` | powermetrics ran but no sample line was read. |
-| `too-few-samples` | Fewer samples than half of `expected_samples` (`window_s * 1000 / interval_ms`), or fewer than 5: a pipe that drops its tail cannot pass as measured. |
+| `too-few-samples` | Fewer samples than half of `expected_samples` (`window_s * 1000 / interval_ms`), or fewer than 5, or powermetrics ended at its own sample bound before the run did: a pipe that drops its tail cannot pass as measured. |
 | `off` | `--power off`. |
+
+`detail` is set whenever a reason is known: the child's stderr line, the exception that stopped it starting, a note that a root-owned child could not be signalled (it then ends at its own sample bound), the sample bound being reached, or, on a measurement, that fewer than 90% of the expected samples arrived (the tail may have been lost to pipe buffering; the figure is still reported, with `samples` and `expected_samples` beside it). `bench` checks `sudo -n true`, not the powermetrics command itself, so a sudoers rule limited to powermetrics would be refused.
 
 Every status except `measured` has `avg_watts` `null`: no number is ever produced without a reading. `samples` is how many arrived, `expected_samples` how many the window should have held. A figure passed with `--power-watts` is not in this block: it is an assumption and is marked "assumed" in `derived.cost_crossover.power_source`.
 

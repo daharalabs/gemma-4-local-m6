@@ -255,7 +255,7 @@ Break-even N  ⇒  the two are equal.
 ```
 
 Everything on the local side except the constants comes from **[MEASURE]**: `measured_tokens_per_sec`
-is the harness's sustained figure, `machine_power_watts` is the wall draw you read during the run.
+is the harness's sustained figure, `machine_power_watts` is the power you measured during the run: the harness reads on-die CPU+GPU+ANE power from powermetrics (not wall power, so it excludes the display, SSD and PSU losses), or you state a figure and it is labelled an assumption.
 The harness prints the break-even N and the $/1M-token local figure so a reader can compare it to
 the table above on their own hardware and electricity rate. Do not publish a single universal
 crossover number — publish the formula and the reproduce command, and let the harness fill it in.
@@ -329,7 +329,7 @@ is pinned here. Downstream surfaces present them as "measure with the harness," 
   only if every request completed), and the ramp only runs against a server with at least that
   many slots; the harness records `limited_by` (budget, slots or the requested levels).
 - **The crossover** — the local $/1M-token and the break-even token volume vs each API row in §7,
-  computed from the measured tokens/sec and the measured wall power (§7 formula).
+  computed from the measured tokens/sec and the measured on-die power (powermetrics; not wall power) or a stated assumption (§7 formula).
 
 The "when does local win" analysis reads these three ways: **latency** (Mac wins on TTFT and on
 short single-stream requests because there is no network round trip; the API wins on sustained
