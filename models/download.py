@@ -9,6 +9,11 @@ cached by ``hf auth login``. Nothing here reads ``.env`` and no token is stored 
 The Gemma 4 repos are not gated (FACTS [C22]), so a token is optional for them; a repo that
 is gated gets a clear "accept the license at <url>" message, not a traceback.
 
+Exit codes: 0 ok; 1 ``--check`` found no reachable id for E4B; 2 not enough free disk (also
+argparse usage errors); 3 no reachable repo id; 4 gated repo; 5 ``--verify`` found missing or
+truncated files; 6 ``--verify`` could not reach the hub. ``--check`` and ``--verify`` exclude
+each other.
+
 A registry entry with ``verified: false`` has an id that was not read from a source; this
 script prints a warning and asks you to confirm it. ``python -m models.download --check``
 probes every id on the hub (read-only) and lists any fallback it would use.
@@ -189,6 +194,50 @@ def ensure_free_space(
         raise InsufficientDiskError(needed, free, target, already_bytes)
 
 
+@dataclass(frozen=True)
+class VerifyResult:
+    ok: bool
+    local_bytes: int
+    expected_bytes: int
+    missing_files: list
+    mismatched_files: list  # (name, local_bytes, expected_bytes)
+
+
+def verify_local(
+    variant: str,
+    model_dir: str | None = None,
+    revision: str | None = None,
+    repo_id: str | None = None,
+    api=None,
+    token: str | None = None,
+) -> VerifyResult:
+    """Compare ``<model_dir>/<variant>`` with the hub's file list, file by file.
+
+    Every file matching ``ALLOW_PATTERNS`` must exist with the hub's exact size (a file the
+    hub lists without a size is only checked for presence). Extra local files are ignored.
+    """
+    api = api or _make_api()
+    token = token or _token()
+    if repo_id is None:
+        repo_id, _ = resolve_repo_id(variant, api=api, token=token)
+    info = api.model_info(repo_id, revision=revision, token=token, files_metadata=True)
+    target = os.path.join(model_dir or os.environ.get("MODEL_DIR", "./models/weights"), variant)
+    missing, mismatched, local, expected = [], [], 0, 0
+    for f in info.siblings or []:
+        if not any(fnmatch.fnmatch(f.rfilename, pat) for pat in ALLOW_PATTERNS):
+            continue
+        expected += f.size or 0
+        path = os.path.join(target, f.rfilename)
+        if not os.path.isfile(path):
+            missing.append(f.rfilename)
+            continue
+        got = os.path.getsize(path)
+        local += got
+        if f.size is not None and got != f.size:
+            mismatched.append((f.rfilename, got, f.size))
+    return VerifyResult(not missing and not mismatched, local, expected, missing, mismatched)
+
+
 def download(
     variant: str,
     model_dir: str | None = None,
@@ -282,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--list", action="store_true", help="List the variants and exit.")
     p.add_argument("--check", action="store_true",
                    help="Probe every registry id on the hub (read-only) and exit.")
+    p.add_argument("--verify", action="store_true",
+                   help="Compare the local weights with the hub's file list and exit "
+                        "(0 ok, 5 missing or truncated files).")
     args = p.parse_args(argv)
 
     if args.list:
@@ -292,8 +344,33 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
+    if args.check and args.verify:
+        p.error("--check and --verify are mutually exclusive")
+
     if args.check:
         return _check_all(reg)
+
+    if args.verify:
+        print_token_note()
+        try:
+            r = verify_local(args.variant, model_dir=args.model_dir, revision=args.revision)
+        except RepoUnavailableError as e:
+            print(f"[error] {e}", file=sys.stderr)
+            return 3
+        except GatedAccessError as e:
+            print(f"[error] {e}", file=sys.stderr)
+            return 4
+        except Exception as e:  # noqa: BLE001 - offline or hub failure: say so, not a traceback
+            print(f"[error] could not read the hub's file list: {type(e).__name__}: {e}",
+                  file=sys.stderr)
+            return 6
+        print(f"{args.variant}: {'ok' if r.ok else 'NOT ok'}  local {r.local_bytes} B, "
+              f"hub lists {r.expected_bytes} B")
+        for name in r.missing_files:
+            print(f"  missing: {name}")
+        for name, got, want in r.mismatched_files:
+            print(f"  size mismatch: {name} local {got} B, hub {want} B")
+        return 0 if r.ok else 5
 
     print_token_note()
     try:
