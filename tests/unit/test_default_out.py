@@ -1,12 +1,15 @@
-"""bench's default --out is results/m6-32gb/<variant>-<runtime>-<detail>.json."""
+"""bench's default --out is <repo>/results/m6-32gb/<variant>-<runtime>-<detail>.json."""
 
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 import pytest
 
 from harness import bench
+
+ROOT = Path(bench.__file__).resolve().parent.parent
 
 
 def ns(runtime, detail, variant="E4B"):
@@ -20,25 +23,51 @@ def ns(runtime, detail, variant="E4B"):
      ("fake", "x", "E4B-fake-x.json")],
 )
 def test_default_out_names_use_the_canonical_runtime_key(runtime, detail, name):
-    assert bench.default_out(ns(runtime, detail)).replace("\\", "/") == f"results/m6-32gb/{name}"
+    assert Path(bench.default_out(ns(runtime, detail))) == ROOT / "results" / "m6-32gb" / name
 
 
-def test_the_default_quant_detail_has_no_mlx_prefix():
-    p = bench.build_parser()
-    assert p.parse_args(["--model", "m", "--variant", "E4B"]).quant_detail == "int4"
+def test_the_default_out_is_anchored_at_the_repo_not_the_working_directory(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    assert Path(bench.default_out(ns("mlx", "int4"))).is_absolute()
+    assert bench._under_results(bench.default_out(ns("fake", "x")))  # the guard agrees
 
 
-def test_main_uses_the_default_out_when_none_is_given(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("runtime", "quant", "detail"),
+    [("mlx", "four_bit", "int4"), ("mlx", "eight_bit", "int8"), ("mlx", "full", "bf16"),
+     ("llamacpp", "four_bit", "Q4_K_M"), ("gguf", "eight_bit", "Q8_0"), ("llama", "full", "F16")],
+)
+def test_the_default_detail_follows_the_rung_so_quant_alone_cannot_mislabel(runtime, quant, detail):
+    assert bench.default_detail(runtime, quant) == detail
+
+
+def test_main_derives_the_detail_and_out_from_the_rung(monkeypatch):
     seen = {}
 
     def fake_run_bench(args, runner=None):
-        seen["out"] = args.out
+        seen.update(detail=args.quant_detail, out=args.out)
         raise SystemExit("stop")
 
     monkeypatch.setattr(bench, "run_bench", fake_run_bench)
+    monkeypatch.setattr(bench, "default_out", lambda a: "/nonexistent/never-written.json")
     with pytest.raises(SystemExit):
-        bench.main(["--model", "m", "--variant", "E4B", "--runtime", "mlx"])
-    assert seen["out"].replace("\\", "/") == "results/m6-32gb/E4B-mlx-int4.json"
+        bench.main(["--model", "m", "--variant", "E4B", "--runtime", "llamacpp",
+                    "--quant", "eight_bit"])
+    assert seen == {"detail": "Q8_0", "out": "/nonexistent/never-written.json"}
+
+
+def test_an_explicit_quant_detail_wins(monkeypatch):
+    seen = {}
+
+    def fake_run_bench(args, runner=None):
+        seen["detail"] = args.quant_detail
+        raise SystemExit("stop")
+
+    monkeypatch.setattr(bench, "run_bench", fake_run_bench)
+    monkeypatch.setattr(bench, "default_out", lambda a: "/nonexistent/x.json")
+    with pytest.raises(SystemExit):
+        bench.main(["--model", "m", "--variant", "E4B", "--quant-detail", "custom"])
+    assert seen["detail"] == "custom"
 
 
 def test_a_fake_run_without_an_out_is_refused_because_the_default_is_under_results(monkeypatch):
@@ -46,3 +75,12 @@ def test_a_fake_run_without_an_out_is_refused_because_the_default_is_under_resul
     with pytest.raises(SystemExit, match="synthetic"):
         bench.main(["--model", "m", "--variant", "E4B", "--runtime", "fake",
                     "--bandwidth-gb-s", "170"])
+
+
+def test_an_existing_result_is_never_replaced_silently(monkeypatch, tmp_path):
+    out = tmp_path / "keep.json"
+    out.write_text("committed result")
+    monkeypatch.setattr(bench, "run_bench", lambda a, r=None: pytest.fail("must refuse first"))
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        bench.main(["--model", "m", "--variant", "E4B", "--out", str(out)])
+    assert out.read_text() == "committed result"

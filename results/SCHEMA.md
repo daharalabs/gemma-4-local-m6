@@ -88,9 +88,9 @@ All sizes are decimal GB (bytes / 1e9).
 | `ac_power` | From `pmset -g batt`: true on AC power, false on battery. |
 | `low_power_mode` | From `pmset -g` (`lowpowermode`). |
 | `pressure_level` | `kern.memorystatus_vm_pressure_level` at the start. |
-| `swap_used_gb` | System swap in use at the start (the baseline the spill rule measures a rise above). |
+| `swap_used_gb` | System swap in use at the start. The spill rule measures a rise above the running minimum seen during the run (`observed.memory.swap_min_gb`), not above this value. |
 | `load_average_1m` | One-minute load average at the start. |
-| `other_llama_servers` | Running `llama-server` processes other than the one named by `--server-pid`. Other jobs are not detected: closing them is the operator's job, this records only what is checkable. |
+| `other_llama_servers` | Processes whose command line contains `llama-server` (found with `pgrep -fl`, so a wrapper such as `make` or a shell also counts, which errs towards refusing), other than the one named by `--server-pid`. Other jobs are not detected: closing them is the operator's job, this records only what is checkable. |
 | `free_disk_gb` | Free space on the volume the run started from. |
 
 ## `protocol` — what was run

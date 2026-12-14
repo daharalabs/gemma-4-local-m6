@@ -25,7 +25,7 @@ if [ -n "${SMOKE_MODEL:-}" ]; then
   echo ">> 4. tiny end-to-end benchmark on $SMOKE_MODEL"
   python -m harness.bench \
     --model "$SMOKE_MODEL" --variant "$VARIANT" --runtime "${SMOKE_RUNTIME:-mlx}" \
-    --quant four_bit --quant-detail "${SMOKE_DETAIL:-mlx-int4}" \
+    --quant four_bit --quant-detail "${SMOKE_DETAIL:-int4}" \
     --iters 2 --max-tokens 16 --out results/smoke.json
   echo ">> smoke results written to results/smoke.json"
 else

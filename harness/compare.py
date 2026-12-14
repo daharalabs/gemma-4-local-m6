@@ -1,7 +1,10 @@
 """Does a repeat run land within the first file's own standard deviation? (design §9, issue #23)
 
-The yardstick is the *first* file's stdev: ``|second.value - first.value| <= first.stdev``. A file
-whose stdev is zero therefore needs an identical value, which is the honest reading of "within".
+The yardstick is the *first* file's stdev: ``|second.value - first.value| <= first.stdev``.
+Files that differ in model, rung, runtime, runtime version, context or iteration count are not
+comparable and raise. ``tpot_ms`` and ``tokens_per_sec`` are reciprocals of each other, so the two
+default metrics are one criterion seen twice; both are reported because a reader expects both.
+A file whose stdev is zero needs an identical value, which is the honest reading of "within".
 
     python -m harness.compare results/m6-32gb/E4B-mlx-int4.json \\
         results/m6-32gb/E4B-mlx-int4-repeat.json
@@ -22,7 +25,20 @@ def _run(data: dict, metric: str) -> dict:
     raise KeyError(f"metric {metric!r} is not in the file")
 
 
+def _check_comparable(first: dict, second: dict, metric: str) -> None:
+    """Two files are only comparable if they measured the same thing the same way."""
+    a, b = _run(first, metric), _run(second, metric)
+    for key in ("model", "quant", "quant_detail", "runtime", "context_len", "n_iters"):
+        if a.get(key) != b.get(key):
+            raise ValueError(
+                f"the files are not comparable: {key} differs ({a.get(key)!r} vs {b.get(key)!r})"
+            )
+    if first.get("env", {}).get("runtime_version") != second.get("env", {}).get("runtime_version"):
+        raise ValueError("the files are not comparable: runtime_version differs")
+
+
 def within_stdev(first: dict, second: dict, metric: str) -> bool:
+    _check_comparable(first, second, metric)
     a, b = _run(first, metric), _run(second, metric)
     if a.get("stdev") is None:
         raise ValueError(f"the first file has no stdev for {metric!r}")
@@ -53,7 +69,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--metrics", nargs="+", default=list(DEFAULT_METRICS))
     args = p.parse_args(argv)
     with open(args.first) as f1, open(args.second) as f2:
-        rows = compare(json.load(f1), json.load(f2), args.metrics)
+        try:
+            rows = compare(json.load(f1), json.load(f2), args.metrics)
+        except (KeyError, ValueError) as exc:
+            print(f"error: {exc}")
+            return 2
     for r in rows:
         verdict = "within" if r["within"] else "OUTSIDE"
         print(

@@ -138,6 +138,15 @@ def test_the_terminal_table_is_printed(tmp_path, runtimes, capsys):
 def test_a_second_run_leaves_exactly_one_complete_file(tmp_path, runtimes):
     out = tmp_path / "f.json"
     bench.main(argv(out), RUNNER)
-    bench.main(argv(out, iters=4), RUNNER)
+    bench.main(argv(out, "--force", iters=4), RUNNER)
     assert [p.name for p in tmp_path.iterdir()] == ["f.json"]
-    assert json.loads(out.read_text())["protocol"]["iters"] == 4  # the second run replaced it
+    assert json.loads(out.read_text())["protocol"]["iters"] == 4  # --force replaced it
+
+
+def test_without_force_a_second_run_does_not_touch_the_first_file(tmp_path, runtimes):
+    out = tmp_path / "f.json"
+    bench.main(argv(out), RUNNER)
+    before = out.read_text()
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        bench.main(argv(out, iters=4), RUNNER)
+    assert out.read_text() == before

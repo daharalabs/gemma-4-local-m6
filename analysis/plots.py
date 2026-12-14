@@ -10,7 +10,7 @@ and the dated API prices):
 Pass one or more results.json files. Nothing is invented; a file that lacks a field is
 skipped for that plot rather than back-filled with a guess.
 
-    python -m analysis.plots results/*.json --out-dir analysis
+    python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis
 """
 
 from __future__ import annotations

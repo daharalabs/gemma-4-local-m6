@@ -317,10 +317,25 @@ def _runtime_key(name: str) -> str:
     return "llamacpp" if low.startswith("llama") or low == "gguf" else "mlx"
 
 
+_DEFAULT_DETAIL = {
+    "mlx": {"full": "bf16", "eight_bit": "int8", "four_bit": "int4"},
+    "llamacpp": {"full": "F16", "eight_bit": "Q8_0", "four_bit": "Q4_K_M"},
+    "fake": {"full": "full", "eight_bit": "eight_bit", "four_bit": "four_bit"},
+}
+
+
+def default_detail(runtime: str, quant: str) -> str:
+    """The format name for a rung (the ladder's), so --quant alone cannot mislabel a file."""
+    return _DEFAULT_DETAIL[_runtime_key(runtime)][quant]
+
+
 def default_out(args: argparse.Namespace) -> str:
-    """results/m6-32gb/<variant>-<runtime>-<detail>.json (design §9)."""
+    """<repo>/results/m6-32gb/<variant>-<runtime>-<detail>.json (design §9).
+
+    Anchored at the repo, like the fake-run guard, so both agree wherever bench is run from.
+    """
     name = f"{args.variant}-{_runtime_key(args.runtime)}-{args.quant_detail}.json"
-    return os.path.join("results", "m6-32gb", name)
+    return str(Path(__file__).resolve().parent.parent / "results" / "m6-32gb" / name)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -343,9 +358,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--quant", default="four_bit", choices=list(BYTES_PER_PARAM),
                    help="Rung: full / eight_bit / four_bit.")
-    p.add_argument("--quant-detail", default="int4",
-                   help="Concrete format for the record and the file name, e.g. int4, bf16, "
-                   "Q4_K_M, Q8_0.")
+    p.add_argument("--quant-detail", default=None,
+                   help="Concrete format for the record and the file name (default: the rung's "
+                   "format, e.g. four_bit on mlx is int4, on llamacpp Q4_K_M).")
     p.add_argument(
         "--prompt",
         default="Explain, in one paragraph, why batch-1 decode is memory-bandwidth bound.",
@@ -417,6 +432,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # output
     p.add_argument(
+        "--force", action="store_true",
+        help="Overwrite --out if it already exists (a committed result is never replaced "
+        "silently).",
+    )
+    p.add_argument(
         "--require-quiet", action="store_true",
         help="Refuse to start unless the machine is plugged in, Low Power Mode is off, memory "
         "pressure is normal and no other llama-server runs (unknown counts as not quiet).",
@@ -431,12 +451,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, runner=sysctl) -> int:
     args = build_parser().parse_args(argv)
+    if args.quant_detail is None:
+        args.quant_detail = default_detail(args.runtime, args.quant)
     if args.out is None:
         args.out = default_out(args)
     if args.runtime.lower() == "fake" and _under_results(args.out):
         raise SystemExit(
             "--runtime fake produces synthetic timings; write them outside results/ "
             "(pass --out <tmp path>), never into the evidence directory."
+        )
+
+    if os.path.exists(args.out) and not args.force:
+        raise SystemExit(
+            f"refusing to overwrite {args.out} (pass --force to replace it, or --out elsewhere)"
         )
 
     report = run_bench(args, runner)

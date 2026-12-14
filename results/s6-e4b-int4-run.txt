@@ -2,13 +2,15 @@
 Files (committed): results/m6-32gb/E4B-mlx-int4.json and results/m6-32gb/E4B-mlx-int4-repeat.json.
 Model: models/build/E4B-mlx-int4 (S5 #19: MLX INT4, group size 64, text-only, 4.23 GB; ADR 0001).
 Tools: mlx 0.32.5, mlx-lm 0.32.2, Python 3.12.16, macOS 27.2.1 (the files' env blocks record the same).
-Protocol (design §9): fixed default prompt, 128 new tokens, 1 warm-up generation then 5 iterations,
-configured context 4096 (the prompt is about 20 tokens and MLX ignores the setting, so 4096 is the
+Protocol settings (design §9; its "other apps closed" condition was NOT met, see below): fixed default
+prompt (17 tokens as raw text, counted with the rung's tokenizer; the chat template adds more), 128 new tokens,
+1 warm-up generation then 5 iterations, configured context 4096 (MLX ignores the setting, so 4096 is the
 configured value, not the sequence length), greedy decoding, 60 s between the two runs. The headline is
 the median with sample stdev; every iteration's value is in the files. Both files record 128 generated tokens in
 all 5 iterations. No sudo: power was not read, so there is no cost crossover (S7 decides powermetrics).
 
-Reproduce (about 4.3 GB of disk for the rung; the machine must pass --require-quiet):
+Reproduce (about 4.3 GB of disk for the rung; the machine must pass --require-quiet; bench refuses to
+overwrite an existing result, so re-running into the same paths needs --force or a different --out):
   python -m harness.bench --model ./models/build/E4B-mlx-int4 --variant E4B --runtime mlx \
     --quant four_bit --quant-detail int4 --iters 5 --max-tokens 128 --require-quiet
   (wait 60 s)
@@ -18,16 +20,32 @@ Reproduce (about 4.3 GB of disk for the rung; the machine must pass --require-qu
   python -m harness.compare results/m6-32gb/E4B-mlx-int4.json results/m6-32gb/E4B-mlx-int4-repeat.json
 
 Conditions the harness recorded at the start of each run (observed.conditions): AC power true, Low Power
-Mode false, pressure level 1, no other llama-server, free disk about 104 GB, load average 1.65 (first) and
-5.1 (repeat, which started a minute after the first). Swap in use at the start: 17.684 GB (first run) and
-16.848 GB (repeat). Other local jobs were still
-running on this shared Mac (design §9 asks for other apps closed): a Python evaluation job and a virtual
-machine were resident, which --require-quiet cannot detect. The checks it can make all passed.
+Mode false, pressure level 1, no other llama-server process, free disk 103.703 GB (first) and 93.846 GB
+(repeat: about 10 GB less after a minute, so something else was writing), load average 1.65 (first) and 5.1
+(repeat; a load of 5 is not a quiet machine). Swap in use at the start: 17.684 GB (first run) and 16.848 GB
+(repeat). Other local jobs were still
+running on this shared Mac (design §9 asks for other apps closed). That is an operator observation, not a
+harness reading: --require-quiet checks AC power, Low Power Mode, memory pressure and llama-server only, and
+cannot see other jobs, the load average, swap or disk. It passed in both runs.
 
-Idle swap wobble measured before the first run: 60 s, 579 samples at 0.1 s: swap in use 17.684 GB at the
-start, the minimum and the maximum, so the largest rise above the running minimum was 0.000 GB. The spill
+Idle swap wobble measured before the first run (reproduce: sample psutil.swap_memory().used every 0.1 s for
+60 s on the idle machine and take the largest rise above the running minimum): 579 samples, swap in use
+17.684 GB at the start, the minimum and the maximum, so the largest rise was 0.000 GB. The output is this
+line; no separate file was kept. The spill
 tolerance in the code (swap_tolerance_gb 0.1) is a provisional allowance; this window shows no wobble
 to base a different value on, and it is not changed.
+
+How tokens_per_sec is defined: 1000 divided by the median inter-token gap of one iteration (harness/
+runtimes/base.py), and the headline is the median of five such values; it is not tokens divided by wall
+time. Within one iteration the gaps are far from constant. From raw_timings (iteration 1, gaps after the first
+token, in ms), computed with statistics.quantiles:
+                        min     q1     median   q3     max     mean (mean rate)
+  first run             32.8    43.4   58.7     90.4   135.6   67.3 (14.9 tok/s)
+  repeat                30.8    49.6   56.1     70.1   156.7   63.4 (15.8 tok/s)
+So the median-gap rate (about 18 tok/s) sits above the mean-gap rate (about 15 tok/s), and the fastest gaps
+(about 31 to 33 ms, 30 to 32 tok/s) are still slower than the derived floor of 23.5 ms. The stdev in the
+headline is the stdev of five per-iteration medians, so it understates the spread of the gaps. Whether the
+spread comes from memory pressure, other load or MLX's own token pipelining is not established here.
 
 Headline values (copied from the files; median, sample stdev over 5 iterations):
                       first run (E4B-mlx-int4.json)     repeat (E4B-mlx-int4-repeat.json)
@@ -37,20 +55,24 @@ Headline values (copied from the files; median, sample stdev over 5 iterations):
   cold_start_s        4.345                             7.811
   peak RSS (GB)       1.813                             1.086
   Metal peak (GB)     4.279                             4.279
-  [DERIVED] roofline ceiling for this rung: 42.5 tok/s (170 GB/s over 4.0 GB, weights plus KV); the
-  measured rate is below it. The gap is not explained by this file.
+  [DERIVED] roofline ceiling for this rung: 42.5 tok/s (170 GB/s over 4.0 GB from the parameter count, weights
+  plus KV); the rung is 4.23 GB on disk and the Metal peak was 4.279 GB, which alone would lower the ceiling to
+  about 40 tok/s. The measured rate is well below the ceiling; this file does not explain the gap.
 
 Compare (python -m harness.compare, the first file's stdev as the yardstick):
   tpot_ms         difference 1.822 : within the first file's stdev (2.497)
   tokens_per_sec  difference 0.595 : within the first file's stdev (0.803)
 Issue #23's criterion (a real INT4 file that validates, a re-run, a second run within the first file's
-own stdev) is met.
+own stdev) is met on the numbers, under the caveats below (other jobs resident, a repeat at load average 5).
 
 READ THIS BEFORE QUOTING THE NUMBERS: both runs report spilled: yes (observed.memory).
   first run : memory pressure rose from level 1 to 2; swap increase 0.0 GB; compressor segments
               rose from 380824 to 412700; kern.memorystatus_level fell from 57 to 39.
   repeat    : pressure 1 to 2; swap increase 1.927 GB; compressor segments 430594 to 467586;
-              memorystatus level 46 to 33; peak RSS only 1.086 GB (pages were being swapped or compressed).
+              memorystatus level 46 to 33.
+Peak RSS was 1.813 GB (first) and 1.086 GB (repeat) against a Metal peak of 4.279 GB in both: RSS is low for
+Metal-resident weights whether or not the machine is spilling, so the lower repeat value is not evidence of
+swapping by itself; its cause is not established.
 That is the design's definition of a spill: an observed swap increase or pressure rise during the run. Swap and
 pressure are system-wide, so the readings cannot say whose pages moved; with about 17.7 GB of swap already in
 use and other jobs resident, this Mac is short of free memory even for a 4.2 GB model. These two files are

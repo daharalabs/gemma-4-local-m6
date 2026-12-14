@@ -28,7 +28,8 @@ historical comparison.
 - **The first real result is under memory pressure (read before quoting it).** `results/m6-32gb/E4B-mlx-int4.json` and
   `...-repeat.json` follow the protocol (5 x 128 tokens after 1 warm-up, repeat within the first file's stdev) but both report
   `spilled: yes`: memory pressure rose 1 -> 2 in each, the repeat saw a 1.9 GB swap increase, with about 17 GB of swap already
-  in use and other local jobs resident. Throughput (about 18 tok/s against a 42.5 tok/s derived ceiling) may be depressed by that.
+  in use and other local jobs resident (an operator observation; the repeat also started at load average 5). The within-stdev
+  criterion is met on the numbers only. Throughput (about 18 tok/s as a median-gap rate, about 15 tok/s as a mean-gap rate, against a 42.5 tok/s derived ceiling) may be depressed by that, and the gaps within an iteration vary about 3x.
   `results/s6-e4b-int4-run.txt` has the conditions. **S9 must re-run the ladder on a machine with the other jobs stopped and swap
   quiet before any number is published as a headline.** Never ask Sourav to kill jobs silently: ask.
 - **Schema 1.2 and the six rulings (S6).** `value` is the median (stdev is the sample stdev), every iteration is in `iterations`; memory
@@ -37,14 +38,14 @@ historical comparison.
   uses the measured prompt and `max_tokens`; observations live under top-level `observed` (memory, conditions) and
   `protocol`, not `derived`. `report.write` refuses NaN/infinity (`NonFiniteError`), writes atomically, keeps the file mode.
 - **The spill rule and its limits** (`harness/memory.py`, `results/SCHEMA.md`): spill = swap rise above the running minimum beyond
-  `swap_tolerance_gb` (0.1, provisional: a 60 s idle window showed 0.000 GB wobble, which is no basis to change it) or pressure
+  `swap_tolerance_gb` (0.1, provisional: one 60 s idle window showed 0.000 GB wobble, recorded in `results/s6-e4b-int4-run.txt`, which is no basis to change it) or pressure
   rising from level 1. Swap and pressure are system-wide (cannot tell whose pages moved); a dip-and-return counts as a rise;
   loading is inside the window; macOS compresses before it swaps, so a compressor-bound run can show neither signal (compressor
   segments and `kern.memorystatus_level` are recorded, never decide); RSS usually excludes Metal buffers, so the Metal peak is
   recorded and headroom is an upper bound; a client-only or unreadable RSS gives no headroom and no `peak_rss_gb` run.
 - **Running a measurement:** `python -m harness.bench ... --require-quiet` refuses unless AC power, Low Power Mode off, pressure 1
   and no other llama-server (unknown counts as not quiet); `observed.conditions` records them for every run; other jobs (eval
-  Pythons, VMs) are NOT detected. `python -m harness.compare a.json b.json` checks a repeat against the first file's stdev.
+  Pythons, VMs) are NOT detected. `python -m harness.compare a.json b.json` checks a repeat against the first file's stdev (files of different rung/runtime/version are refused). `bench` refuses to overwrite an existing result without `--force`; with an attached llama-server pass `--server-pid` or `--require-quiet` will count it as another server.
   `scripts/run_full_ladder.sh` now uses `results/m6-32gb/`, `--require-quiet` and a 60 s cooldown between rungs.
 - **llama.cpp TTFT:** requests now set `cache_prompt: false`, but nothing yet proves the server's prompt cache is bypassed (it also
   has a host-memory cache). The first real GGUF run (S9) must read the server's `timings.cache_n` and record it.

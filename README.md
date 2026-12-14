@@ -180,7 +180,7 @@ python -m quantize.ladder --variant E4B --target gguf --rungs four_bit
 llama-server -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096 &
 python -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf \
     --variant E4B --runtime llamacpp --quant four_bit --quant-detail Q4_K_M \
-    --concurrency --budget-ms 50 --require-quiet
+    --concurrency --budget-ms 50 --require-quiet --server-pid $!
 
 # 5. the verdict and the charts
 python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
@@ -223,7 +223,7 @@ reaches it, so your measured rate will sit below it. That gap is the point, not 
 | Variant | Rung | Weight memory (DERIVED, FACTS §6) | Roofline ceiling on M6 at 170 GB/s (DERIVED, weights only) | TPOT / tokens/sec / peak RSS |
 |---|---|---|---|---|
 | E4B | 4-bit | ~4.0 GB | ~42 tok/s ceiling | run `make bench VARIANT=E4B DETAIL=int4` |
-| E4B | 8-bit | ~8.0 GB | ~21 tok/s ceiling | run `make bench QUANT=eight_bit DETAIL=mlx-int8` |
+| E4B | 8-bit | ~8.0 GB | ~21 tok/s ceiling | run `make bench QUANT=eight_bit DETAIL=int8` |
 | 12B | 4-bit | ~6.0 GB | ~28 tok/s ceiling | run `make bench VARIANT=12B DETAIL=int4` |
 | 12B | 8-bit | ~12.0 GB | ~14 tok/s ceiling | run `make bench VARIANT=12B QUANT=eight_bit` |
 | 26B A4B | 4-bit | ~12.6 GB total (3.8B active) | ~89 tok/s ceiling on active params | run `make bench VARIANT=26B-A4B` |

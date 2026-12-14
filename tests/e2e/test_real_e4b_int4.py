@@ -15,7 +15,11 @@ pytestmark = [pytest.mark.hardware, pytest.mark.e2e]
 MODEL = Path(__file__).resolve().parents[2] / "models" / "build" / "E4B-mlx-int4"
 
 
-def test_a_tiny_real_run_validates_and_records_the_machine(tmp_path):
+def test_a_tiny_real_run_validates_and_records_the_machine(tmp_path, monkeypatch):
+    from harness import conditions
+
+    # The suite patches the observation by default; this test wants the machine's real one.
+    monkeypatch.setattr("harness.bench.observe_conditions", conditions.observe)
     pytest.importorskip("mlx_lm")
     if not (MODEL / "config.json").is_file():
         pytest.skip(f"no local rung at {MODEL}")
@@ -30,4 +34,5 @@ def test_a_tiny_real_run_validates_and_records_the_machine(tmp_path):
     assert data["env"]["runtime"] == "mlx-lm" and data["env"]["chip"].startswith("Apple")
     assert data["observed"]["memory"]["metal_peak_gb"] is not None
     assert data["protocol"]["generated_tokens"] == [16, 16]
-    assert "conditions" in data["observed"]
+    cond = data["observed"]["conditions"]
+    assert set(cond) == set(conditions.observe()) and cond["ac_power"] in (True, False, None)

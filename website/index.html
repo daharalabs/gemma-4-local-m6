@@ -286,7 +286,7 @@
         <div class="row"><span class="k">What</span>Measure TPOT, TTFT, cold start, and tokens/sec while sampling peak memory and power; attach the derived roofline and cost crossover; write <span class="inline">results.json</span>.</div>
         <div class="row"><span class="k">Why</span>This is where the real numbers come from. Nothing here is invented; the harness records the arrival time of each token.</div>
         <div class="row"><span class="k">How</span>Point the harness at a built model and name the quant.</div>
-        <span class="chip">python -m harness.bench --model ./models/build/E4B-mlx-int4 --variant E4B --runtime mlx --quant four_bit --quant-detail mlx-int4 --iters 5 --max-tokens 128 --out results/E4B-mlx-int4.json</span>
+        <span class="chip">python -m harness.bench --model ./models/build/E4B-mlx-int4 --variant E4B --runtime mlx --quant four_bit --quant-detail int4 --iters 5 --max-tokens 128 --require-quiet</span>
       </div>
     </div>
 
@@ -297,7 +297,7 @@
         <div class="row"><span class="k">What</span>Turn one results file into the latency / privacy / cost read.</div>
         <div class="row"><span class="k">Why</span>The three views answer "when does local win" separately, because there is no single universal answer — it depends on your machine and workload.</div>
         <div class="row"><span class="k">How</span>Pass the harness output to the analysis layer.</div>
-        <span class="chip">python -m analysis.when_local_wins --results results/E4B-mlx-int4.json</span>
+        <span class="chip">python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json</span>
       </div>
     </div>
 
@@ -308,7 +308,7 @@
         <div class="row"><span class="k">What</span>Plot ms/token, tokens/sec against the ceiling, and the cost crossover from your measured decode rate and wall power.</div>
         <div class="row"><span class="k">Why</span>The crossover is a formula, not a fixed number: below the break-even volume the API is cheaper, above it local is.</div>
         <div class="row"><span class="k">How</span>Run the plots, then the cost step with your measured figures.</div>
-        <span class="chip">python -m analysis.plots 'results/*.json' --out-dir analysis</span>
+        <span class="chip">python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis</span>
       </div>
     </div>
   </div>
@@ -372,21 +372,21 @@
 <span class="c"># 2. build every rung: full (bf16) -> eight_bit (INT8) -> four_bit (INT4)</span>
 <span class="k">python</span> -m quantize.ladder --variant E4B --target mlx --rungs all
 
-<span class="c"># 3. measure one rung; writes results/E4B-mlx-int4.json with the full envelope</span>
+<span class="c"># 3. measure one rung; writes results/m6-32gb/E4B-mlx-int4.json with the full envelope</span>
 <span class="k">python</span> -m harness.bench --model ./models/build/E4B-mlx-int4 <span class="p">\</span>
-    --variant E4B --runtime mlx --quant four_bit --quant-detail mlx-int4 <span class="p">\</span>
-    --iters 5 --max-tokens 128 --out results/E4B-mlx-int4.json
+    --variant E4B --runtime mlx --quant four_bit --quant-detail int4 <span class="p">\</span>
+    --iters 5 --max-tokens 128 --require-quiet
 
 <span class="c"># 4. the portable GGUF path (a CPU box or an NVIDIA host)</span>
 <span class="k">python</span> -m quantize.ladder --variant E4B --target gguf --rungs four_bit
 <span class="k">llama-server</span> -m ./models/build/E4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096 &amp;
 <span class="k">python</span> -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf <span class="p">\</span>
     --variant E4B --runtime llamacpp --quant four_bit --quant-detail Q4_K_M <span class="p">\</span>
-    --concurrency --budget-ms 50 --out results/E4B-Q4_K_M.json
+    --concurrency --budget-ms 50 --require-quiet --server-pid $!
 
 <span class="c"># 5. the verdict and the charts</span>
-<span class="k">python</span> -m analysis.when_local_wins --results results/E4B-mlx-int4.json
-<span class="k">python</span> -m analysis.plots <span class="s">'results/*.json'</span> --out-dir analysis
+<span class="k">python</span> -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
+<span class="k">python</span> -m analysis.plots <span class="s">'results/m6-32gb/*.json'</span> --out-dir analysis
 
 <span class="c"># 6. the cost crossover from your measured decode rate and wall power</span>
 <span class="k">python</span> -m harness.cost --tokens-per-sec &lt;measured&gt; --power-watts &lt;measured&gt; <span class="p">\</span>
