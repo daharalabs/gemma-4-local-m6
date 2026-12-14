@@ -42,6 +42,7 @@ class FakeRuntime(Runtime):
         if not self._loaded:
             raise RuntimeError("call load() before generate()")
         self.generate_calls += 1
+        # At most max_tokens timings, fewer when the configured list is shorter.
         timings = self._per_token_ms[: max(max_tokens, 0)]
         return GenerationResult(
             text=self._text if timings else "",
@@ -52,3 +53,4 @@ class FakeRuntime(Runtime):
 
     def close(self) -> None:
         self.closed = True
+        self._loaded = False

@@ -24,6 +24,7 @@ import json
 import os
 import statistics
 from dataclasses import dataclass
+from pathlib import Path
 
 from models import get_variant
 
@@ -238,6 +239,13 @@ def _measure(args: argparse.Namespace, spec: dict, params_b: float, runtime) -> 
     return report
 
 
+def _under_results(out: str) -> bool:
+    """True when ``out`` resolves inside the repo's ``results/`` evidence directory."""
+    results = (Path(__file__).resolve().parent.parent / "results").resolve()
+    target = Path(out).resolve()
+    return target == results or results in target.parents
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -252,7 +260,10 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="Registry key of the variant, e.g. E4B / 12B / 26B-A4B / 31B.",
     )
-    p.add_argument("--runtime", default="mlx", help="'mlx' (Apple Silicon) or 'llamacpp' (GGUF).")
+    p.add_argument(
+        "--runtime", default="mlx",
+        help="'mlx' (Apple Silicon), 'llamacpp' (GGUF) or 'fake' (tests only).",
+    )
     p.add_argument("--quant", default="four_bit", choices=list(BYTES_PER_PARAM),
                    help="Rung: full / eight_bit / four_bit.")
     p.add_argument("--quant-detail", default="mlx-int4",
@@ -320,6 +331,11 @@ def main(argv: list[str] | None = None) -> int:
     # output
     p.add_argument("--out", default="results/results.json", help="Where to write results.json.")
     args = p.parse_args(argv)
+    if args.runtime.lower() == "fake" and _under_results(args.out):
+        raise SystemExit(
+            "--runtime fake produces synthetic timings; write them outside results/ "
+            "(pass --out <tmp path>), never into the evidence directory."
+        )
 
     report = run_bench(args)
     print(report.human_table())

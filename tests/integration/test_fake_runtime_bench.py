@@ -76,6 +76,16 @@ def test_run_bench_with_the_fake_runtime_builds_a_full_report(patched):
     assert {"tpot_ms", "ttft_ms", "tokens_per_sec", "cold_start_s", "peak_rss_gb"} <= metrics
     assert all(r.runtime == "fake" and r.label == "MEASURE" for r in report.runs)
     assert "roofline" in report.derived
+    values = {r.metric: r.value for r in report.runs}
+    assert values["ttft_ms"] == 40.0
+    assert values["tpot_ms"] == 10.0
+    assert values["tokens_per_sec"] == 100.0
+
+
+def test_concurrency_path_runs_against_the_fake(patched):
+    report = bench.run_bench(_args(concurrency=True))
+    assert "max_concurrent_users" in {r.metric for r in report.runs}
+    assert "concurrency" in report.derived
 
 
 def test_runtime_is_closed_when_measuring_fails(patched, monkeypatch):
@@ -86,3 +96,21 @@ def test_runtime_is_closed_when_measuring_fails(patched, monkeypatch):
     with pytest.raises(RuntimeError, match="envelope"):
         bench.run_bench(_args())
     assert patched[0].closed
+
+
+def test_main_refuses_the_fake_runtime_under_results(patched, monkeypatch):
+    monkeypatch.setattr(bench, "run_bench", lambda a: pytest.fail("must refuse first"))
+    base = ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170"]
+    with pytest.raises(SystemExit, match="synthetic"):
+        bench.main(base)  # default --out is results/results.json
+    with pytest.raises(SystemExit, match="synthetic"):
+        bench.main([*base, "--out", "results/nested/x.json"])
+
+
+def test_main_writes_a_fake_run_outside_results(patched, tmp_path):
+    out = tmp_path / "fake.json"
+    rc = bench.main(
+        ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170",
+         "--iters", "2", "--max-tokens", "5", "--out", str(out)]
+    )
+    assert rc == 0 and out.is_file()

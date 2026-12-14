@@ -79,3 +79,15 @@ def test_load_runtime_builds_the_fake():
 def test_load_runtime_unknown_name_is_named_in_the_error():
     with pytest.raises(ValueError, match="bogus"):
         load_runtime("bogus")
+
+
+def test_max_tokens_above_the_timing_list_returns_the_whole_list():
+    res = _loaded().generate("hi", max_tokens=128)
+    assert res.generated_tokens == len(res.per_token_ms) == 5
+
+
+def test_generate_after_close_raises():
+    rt = _loaded()
+    rt.close()
+    with pytest.raises(RuntimeError, match="call load"):
+        rt.generate("hi")
