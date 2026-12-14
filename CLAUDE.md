@@ -5,8 +5,9 @@
 Slidev deck and a book. Imported from the Vizuara AI Labs starter (Apache-2.0). Design:
 `docs/superpowers/specs/2026-12-14-m6-capstone-design.md`. Plan history: `docs/superpowers/plans/`.
 
-**Reference machine.** Apple M6, 32 GB unified memory, 170 GB/s bandwidth. The 170 GB/s figure is an
-unverified claim until S2 re-reads it on apple.com and cites it in FACTS; do not present it as verified.
+**Reference machine.** Apple M6, 32 GB unified memory, 170 GB/s bandwidth. The 170 GB/s figure is
+[PUBLISHED]: Apple's 14-inch MacBook Pro tech-specs page, cited as FACTS §4 [C21], read 2026-12-14
+(16 GB config is 153 GB/s). The page shows no publication date; cite it with the read date.
 
 ## Start and stop of a session
 Read `docs/HANDOFF.md`, then your milestone's issues (`docs/ROADMAP.md` lists them). Do **one**
