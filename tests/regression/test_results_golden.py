@@ -48,6 +48,7 @@ def normalised(data: dict) -> dict:
     for key in mem:
         if key not in STABLE_MEMORY_KEYS:
             mem[key] = VOLATILE
+    out["observed"]["power"] = VOLATILE  # status is platform-dependent; its keys are snapshotted
     for key in out["observed"]["conditions"]:  # pmset, pgrep, swap, load: all machine-specific
         out["observed"]["conditions"][key] = VOLATILE
     return out
@@ -106,6 +107,8 @@ PROTOCOL = {"prompt_sha256", "max_tokens", "iters", "warmup_generations", "warmu
 ROOFLINE = {"tokens_per_sec_ceiling", "ms_per_token_floor", "bytes_read_per_token",
             "memory_bandwidth_gb_s", "label", "basis"}
 LABELS = {"published", "measure", "derived"}
+POWER = {"status", "detail", "avg_watts", "samples", "interval_ms", "window_s",
+         "expected_samples", "min_watts", "max_watts", "scope"}  # + "label" only when measured
 CONDITIONS = {"ac_power", "low_power_mode", "pressure_level", "swap_used_gb", "load_average_1m",
               "other_llama_servers", "free_disk_gb"}
 
@@ -124,7 +127,8 @@ def test_the_key_sets_match_the_snapshot(data):
     assert set(data["protocol"]) == PROTOCOL
     assert set(data["derived"]["roofline"]) == ROOFLINE
     assert set(data["labels"]) == LABELS
-    assert set(data["observed"]) == {"label", "memory", "conditions"}
+    assert set(data["observed"]) == {"label", "memory", "conditions", "power"}
+    assert set(data["observed"]["power"]) == POWER
     assert set(data["observed"]["conditions"]) == CONDITIONS
     assert set(data["observed"]["memory"]) == set(MemoryReading.__dataclass_fields__)
 

@@ -22,7 +22,7 @@ import sys
 
 # results/SCHEMA.md. Committed files are never edited, so every version the code has written
 # stays readable; 1.0 and 1.1 files lack the observed/protocol blocks and are refused.
-KNOWN_SCHEMAS = {"1.2", "1.3"}
+KNOWN_SCHEMAS = {"1.2", "1.3", "1.4"}
 
 
 def _runs_by_metric(data: dict) -> dict[str, dict]:

@@ -9,6 +9,7 @@ import pytest
 
 from harness import bench
 from harness.hardware import BandwidthUnknownError
+from harness.power import PowerReading
 from harness.runtimes.fake import FakeRuntime
 
 
@@ -29,7 +30,7 @@ class _Sampler:
         return None
 
     def reading(self):
-        return type("R", (), {"source": None, "avg_watts": None})()
+        return PowerReading(None, 0, "unavailable", "off")
 
 
 def _args(**over) -> argparse.Namespace:

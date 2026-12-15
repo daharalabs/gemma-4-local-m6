@@ -177,7 +177,8 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("--tokens-per-sec", type=float, required=True,
                    help="Measured sustained decode rate from the harness.")
     p.add_argument("--power-watts", type=float, required=True,
-                   help="Measured wall/package power during decode (harness/power.py).")
+                   help="Power during decode in watts: on-die CPU+GPU+ANE from harness/power.py "
+                   "(not wall power), or an assumption you state.")
     p.add_argument("--electricity-rate", type=float, default=0.30,
                    help="Your electricity rate in $/kWh (default 0.30; set your own).")
     p.add_argument("--machine-cost", type=float, default=1999.0,

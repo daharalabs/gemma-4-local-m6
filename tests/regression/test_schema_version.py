@@ -13,20 +13,21 @@ SCHEMA_MD = (Path(__file__).resolve().parents[2] / "results" / "SCHEMA.md").read
 def test_schema_md_example_matches_code_version():
     m = re.search(r'"schema_version":\s*"([^"]+)"', SCHEMA_MD)
     assert m
-    assert m.group(1) == Report.__dataclass_fields__["schema_version"].default == "1.3"
+    assert m.group(1) == Report.__dataclass_fields__["schema_version"].default == "1.4"
 
 
 def test_schema_md_has_a_changelog_for_every_bump():
     assert "1.0 → 1.1" in SCHEMA_MD
     assert "1.1 → 1.2" in SCHEMA_MD
     assert "1.2 → 1.3" in SCHEMA_MD
+    assert "1.3 → 1.4" in SCHEMA_MD
 
 
 def test_the_reader_knows_every_version_the_changelog_names():
     from analysis.when_local_wins import KNOWN_SCHEMAS
 
     # Committed files are never edited, so the reader keeps every version it has been given.
-    assert {"1.2", "1.3"} <= KNOWN_SCHEMAS
+    assert {"1.2", "1.3", "1.4"} <= KNOWN_SCHEMAS
     assert Report.__dataclass_fields__["schema_version"].default in KNOWN_SCHEMAS
 
 
@@ -52,3 +53,14 @@ def test_schema_documents_every_observed_memory_field():
 
     for f in dataclasses.fields(MemoryReading):
         assert f"`{f.name}`" in SCHEMA_MD, f"observed.memory.{f.name} is not documented"
+
+
+def test_schema_documents_every_observed_power_field_in_its_own_section():
+    start = SCHEMA_MD.index("## `observed.power`")
+    section = SCHEMA_MD[start:SCHEMA_MD.index("## `protocol`")]
+    for key in ("status", "detail", "avg_watts", "samples", "interval_ms", "window_s",
+                "expected_samples", "min_watts", "max_watts", "scope", "label", "measured",
+                "not-installed", "not-root", "sudo-unavailable", "no-samples",
+                "too-few-samples", "off"):
+        assert f"`{key}`" in section, f"observed.power: {key} is not documented"
+    assert "not wall power" in section

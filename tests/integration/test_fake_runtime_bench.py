@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from harness import bench
+from harness.power import PowerReading
 from harness.report import Env
 from harness.runtimes.fake import FakeRuntime
 
@@ -26,7 +26,7 @@ class _Sampler:
         return None
 
     def reading(self):
-        return SimpleNamespace(source=None, avg_watts=None)
+        return PowerReading(None, 0, "unavailable", "off")
 
 
 def _args(**over) -> argparse.Namespace:

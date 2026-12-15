@@ -8,7 +8,7 @@ Curated results live in `results/m6-32gb/<variant>-<runtime>-<detail>.json` (for
 
 ```json
 {
-  "schema_version": "1.3",
+  "schema_version": "1.4",
   "written_at": "2026-07-24T12:00:00Z",
   "env":      { "...": "the reproducibility envelope" },
   "runs":     [ { "...": "one entry per (model, quant, runtime, metric) measurement" } ],
@@ -93,6 +93,28 @@ All sizes are decimal GB (bytes / 1e9).
 | `other_llama_servers` | Processes whose command line contains `llama-server` (found with `pgrep -fl`, so a wrapper such as `make` or a shell also counts, which errs towards refusing), other than the one named by `--server-pid`. Other jobs are not detected: closing them is the operator's job, this records only what is checkable. |
 | `free_disk_gb` | Free space on the volume the run started from. |
 
+## `observed.power` — on-die power during the timed generations `[MEASURE]`
+
+Written for every run, so a missing number always has a reason. `bench --power auto|sudo|off` (default `auto`) chooses how powermetrics is run: `auto` only if the process is already root, `sudo` as `sudo -n powermetrics ...` (the operator primes the credential with `sudo -v`; Python and the results file stay non-root; bench checks `sudo -n true` before the model loads and again before sampling, so a lapsed credential never costs a finished run), `off` not at all. The sampler wraps the batch-1 iterations only (the energy per token that pairs with the batch-1 tokens/s the cost crossover uses), not the load, the warm-up or the concurrency ramp. `window_s` starts once powermetrics is known to be running (the `sudo -n` startup check lasts under one sample), so no idle lead-in is sampled before the first generation.
+
+**It is on-die CPU + GPU + ANE power from powermetrics, not wall power** (no display, SSD, RAM rails, charging or PSU loss), and it includes whatever else is running on the chip, so it needs the same quiet machine as the timings. `scope` says so in the file.
+
+Keys: `status`, `detail`, `avg_watts`, `samples`, `interval_ms`, `window_s`, `expected_samples`, `min_watts`, `max_watts`, `scope` and, only for a measurement, `label` (`"MEASURE"`).
+
+| `status` | Meaning |
+|---|---|
+| `measured` | Enough samples arrived: `avg_watts`, `min_watts` and `max_watts` are set and `env.power_source` is `"powermetrics"`. |
+| `not-installed` | No `powermetrics` binary, or it could not be started in `auto` mode (`detail` names the exception). |
+| `not-root` | `auto` mode and this process is not root; powermetrics was not started. |
+| `sudo-unavailable` | `sudo` mode and the `sudo -n powermetrics` child exited at once (usually a password was needed) or could not be started; `detail` is the first line of its stderr or the exception. |
+| `no-samples` | powermetrics ran but no sample line was read. |
+| `too-few-samples` | Fewer samples than half of `expected_samples` (`window_s * 1000 / interval_ms`), or fewer than 5, or powermetrics ended at its own sample bound before the run did: a pipe that drops its tail cannot pass as measured. |
+| `off` | `--power off`. |
+
+`detail` is set whenever a reason is known: the child's stderr line, the exception that stopped it starting, a note that a root-owned child could not be signalled (it then ends at its own sample bound), the sample bound being reached, or, on a measurement, that fewer than 90% of the expected samples arrived (the tail may have been lost to pipe buffering; the figure is still reported, with `samples` and `expected_samples` beside it). `bench` checks `sudo -n true`, not the powermetrics command itself, so a sudoers rule limited to powermetrics would be refused.
+
+Every status except `measured` has `avg_watts` `null`: no number is ever produced without a reading. `samples` is how many arrived, `expected_samples` how many the window should have held. A figure passed with `--power-watts` is not in this block: it is an assumption and is marked "assumed" in `derived.cost_crossover.power_source`.
+
 ## `protocol` — what was run
 
 `prompt_sha256`, `max_tokens`, `iters`, `warmup_generations` (1: one warm-up generation with the measured prompt and `max_tokens`), `warmup_max_tokens`, `tpot_drop_leading_tokens` (the `--warmup` flag: leading tokens dropped from the TPOT median), `context_len`, and `generated_tokens` (one entry per iteration, so a run that hit end-of-text before `max_tokens` is visible).
@@ -137,3 +159,4 @@ Keys: `budget_ms_per_token`, `max_users_within_budget`, `limited_by`, `parallel_
 - **1.1 → 1.2:** `value` of the latency and throughput runs is the median (it was the mean), and `iterations` keeps every iteration's value. New top-level `observed` (memory: peak RSS, Metal peak, swap and pressure readings, the spill verdict, headroom and the what-if flag) replaces the undocumented `derived.memory`; new top-level `protocol`. Spill is now an observed swap increase or pressure rise, not "peak RSS above RAM". Memory readings are decimal GB and a missing `hw.memsize` gives `null`, not an assumed 32 GB. `quant_detail` is the format only (`int4`, not `mlx-int4`), and results are named `<variant>-<runtime>-<detail>.json`. New `observed.conditions`. `report.py` refuses to write `NaN`/infinity. `derived` is documented as the code writes it. No curated result files existed under 1.1, so nothing was migrated.
 - **1.0 → 1.1:** `memory_bandwidth_gb_s` is detected from the chip and memory size (M6: 16 GB = 153, 24/32 GB = 170, FACTS §4 [C21]) or taken from `--bandwidth-gb-s`, and may be `null`; the run refuses a roofline without it. `unified_memory_gb` is now GiB-based (a 32 GB Mac reads 32, not 34). No result files existed under 1.0, so nothing was migrated.
 - **1.2 → 1.3:** `derived.concurrency` is redefined and extended: the p95 is over pooled per-token gaps (the per-request-median p95 stays as `request_p95_tpot_ms`), percentiles are true nearest-rank (the old rounding returned the wrong rank for some sample sizes), a level passes only if every request completed, levels carry `errors`/`error_types`/`short`, TTFT percentiles, `wall_s` and `aggregate_tokens_per_sec`, and the result carries `limited_by`, `parallel_slots`, `skipped_levels`, `percentile_method`, `p95_definition` and `prompt`; levels the server has no slots for are skipped; an empty value is `null` instead of `NaN`. New `observed.server` for llama.cpp runs (`cache_check`, `parallel_slots`, `parallel_slots_source`). `--concurrency` is refused for the in-process MLX runtime. The two committed 1.2 files are unchanged and still read.
+- **1.3 → 1.4:** new `observed.power` (status, detail, average, min and max watts, sample count, interval, window and expected samples, scope), written for every run. Before 1.4 a run without root recorded only `env.power_source: null`, and a non-root `powermetrics` that exited at once looked like a started sampler with no samples. `env.power_source` is still `"powermetrics"` only for a measurement. `bench --power` is new. The committed 1.2 files are unchanged and still read.

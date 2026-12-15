@@ -91,7 +91,7 @@ between them is the efficiency story you can tell without inventing a number.
                                                      ▼
   harness/bench.py ── runtimes/{mlx,llamacpp} ── per-token timings
      ├─ memory.py       peak resident set, the spill point
-     ├─ power.py        wall/package watts (powermetrics), for energy/token
+     ├─ power.py        on-die watts (powermetrics, not wall), for energy/token
      ├─ concurrency.py  ramp users to a p95 ms/token budget
      ├─ roofline.py     the DERIVED ceiling: bandwidth ÷ bytes-per-token
      ├─ cost.py         the crossover: local $/1M-token vs the API price table
@@ -188,7 +188,7 @@ python -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf \
 python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
 python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis
 
-# 6. the cost crossover from your measured decode rate and wall power
+# 6. the cost crossover from your measured decode rate and on-die power (not wall power)
 python -m harness.cost --tokens-per-sec <measured> --power-watts <measured> \
     --electricity-rate 0.30 --machine-cost 1999
 ```
@@ -249,7 +249,7 @@ measured file:
 - **Privacy.** The prompt and the output stay on the device. We state that as an
   advantage and do not convert it to a dollar figure.
 - **Cost.** `harness/cost.py` computes the local marginal cost per million output tokens
-  from your measured tokens/sec and measured wall power, then the break-even output
+  from your measured tokens/sec and measured on-die power (powermetrics, not wall power), then the break-even output
   volume against each dated API price in FACTS §7. Below the break-even the API is
   cheaper; above it, local is. We publish the formula and the command, not a single
   universal crossover number, because the answer depends on your decode rate, your power
