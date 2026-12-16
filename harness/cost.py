@@ -25,6 +25,11 @@ from dataclasses import dataclass, field
 
 from .references import API_PRICES, READ_DATE, ApiPrice
 
+LABEL_MEASURED = (
+    "DERIVED from MEASURE (power measured; price and rate user-supplied; "
+    "API prices published, dated)"
+)
+
 NOTES = (
     "payback volume: output tokens at which buying the machine beats paying the API; it "
     "ignores resale value, lifetime, idle draw and other use of the machine.",
@@ -77,7 +82,9 @@ def to_usd(amount: float, currency: str, units_per_usd: float | None) -> float:
         raise ValueError(
             f"{code} is not USD: pass --units-per-usd ({code} per 1 USD) and its source"
         )
-    return amount / _require_positive("units_per_usd", units_per_usd)
+    return _require_positive(
+        "converted amount", amount / _require_positive("units_per_usd", units_per_usd)
+    )
 
 
 def energy_per_token_wh(power_watts: float, tokens_per_sec: float) -> float:
@@ -142,7 +149,10 @@ class CrossoverResult:
     local_usd_per_1m: float
     breakeven_output_tokens: float | None
     api_note: str = ""
-    label: str = "DERIVED from MEASURE (local side measured; API prices published, dated)"
+    label: str = (
+        "DERIVED (power assumed, not measured; price and rate user-supplied; "
+        "API prices published, dated)"
+    )
 
     def as_dict(self) -> dict:
         return {
@@ -206,6 +216,8 @@ def compute_crossover(
     _require_positive("electricity_rate_per_kwh", electricity_rate_per_kwh)
     _require_positive("machine_cost_usd", machine_cost_usd)
     api_prices = api_prices or API_PRICES
+    measured = str((provenance or {}).get("power_source", "")).startswith("measured")
+    label_kw = {"label": LABEL_MEASURED} if measured else {}
     local_per_token = local_marginal_usd_per_token(
         power_watts, tokens_per_sec, electricity_rate_per_kwh
     )
@@ -220,6 +232,7 @@ def compute_crossover(
                 api_citation=price.citation,
                 read_date=price.read_date,
                 api_note=price.note,
+                **label_kw,
                 local_usd_per_1m=local_1m,
                 breakeven_output_tokens=breakeven_output_tokens(
                     machine_cost_usd, api_out_per_token, local_per_token
@@ -278,6 +291,47 @@ def cost_input_gaps(
     return gaps
 
 
+def cost_input_problems(
+    *,
+    power_watts: float | None,
+    electricity_rate: float | None,
+    machine_cost: float | None,
+    currency: str | None,
+    electricity_rate_source: str | None,
+    machine_cost_source: str | None,
+    units_per_usd: float | None,
+    units_per_usd_source: str | None,
+) -> list[str]:
+    """Inputs that are present but wrong (empty = none), found before anything is run.
+
+    A gap is an input that was not given; a problem is one that was given and cannot be
+    used, or that contradicts another. Both stop a crossover from being written.
+    """
+    problems: list[str] = []
+    if power_watts is not None:
+        try:
+            _require_positive("power_watts", power_watts)
+        except ValueError as exc:
+            problems.append(str(exc))
+    code = "" if _blank(currency) else currency.strip().upper()
+    if code == "USD" and (units_per_usd is not None or not _blank(units_per_usd_source)):
+        flag = "--units-per-usd" if units_per_usd is not None else "--units-per-usd-source"
+        problems.append(
+            f"{flag} was given with --currency USD: a USD price needs no exchange rate, so "
+            "--currency is probably wrong for this price"
+        )
+    if code and electricity_rate is not None and machine_cost is not None:
+        amounts = (("electricity rate", electricity_rate), ("machine cost", machine_cost))
+        for name, amount in amounts:
+            try:
+                to_usd(amount, code, units_per_usd)
+            except ValueError as exc:
+                if "--units-per-usd" in str(exc) and units_per_usd is None:
+                    continue  # a missing exchange rate is a gap, reported as such
+                problems.append(f"{name}: {exc}")
+    return problems
+
+
 def crossover_from_inputs(
     *,
     tokens_per_sec: float,
@@ -297,7 +351,7 @@ def crossover_from_inputs(
     code = currency.strip().upper()
     provenance: dict = {
         "machine_cost": machine_cost,
-        "electricity_rate_per_kwh": electricity_rate,
+        "electricity_rate": electricity_rate,
         "currency": code,
         "machine_cost_source": machine_cost_source.strip(),
         "electricity_rate_source": electricity_rate_source.strip(),
@@ -365,6 +419,15 @@ def _main(argv: list[str] | None = None) -> int:
     )
     if gaps:
         p.error("missing: " + ", ".join(gaps) + " (every cost input needs a value and a source)")
+    problems = cost_input_problems(
+        power_watts=args.power_watts, electricity_rate=args.electricity_rate,
+        machine_cost=args.machine_cost, currency=args.currency,
+        electricity_rate_source=args.electricity_rate_source,
+        machine_cost_source=args.machine_cost_source, units_per_usd=args.units_per_usd,
+        units_per_usd_source=args.units_per_usd_source,
+    )
+    if problems:
+        p.error("; ".join(problems))
 
     x = crossover_from_inputs(
         tokens_per_sec=args.tokens_per_sec, power_watts=args.power_watts,
@@ -380,7 +443,7 @@ def _main(argv: list[str] | None = None) -> int:
           f"({args.tokens_per_sec:.1f} tok/s at {args.power_watts:.1f} W)")
     print(f"  power: {args.power_watts:.1f} W, assumed, not measured (nothing here read a meter)")
     print(f"  machine: {prov['machine_cost']:,.2f} {code} ({prov['machine_cost_source']})")
-    print(f"  electricity: {prov['electricity_rate_per_kwh']:.4f} {code}/kWh "
+    print(f"  electricity: {prov['electricity_rate']:.4f} {code}/kWh "
           f"({prov['electricity_rate_source']})")
     if code != "USD":
         print(f"  exchange: {prov['units_per_usd']} {code} per USD "

@@ -70,9 +70,13 @@ def test_schema_documents_every_observed_power_field_in_its_own_section():
 def test_schema_documents_every_cost_crossover_field_in_its_own_section():
     start = SCHEMA_MD.index("### `derived.cost_crossover`")
     section = SCHEMA_MD[start:SCHEMA_MD.index("## `observed.server`")]
-    for key in ("inputs", "provenance", "machine_cost", "electricity_rate_per_kwh", "currency",
+    for key in ("inputs", "provenance", "machine_cost", "electricity_rate", "currency",
                 "units_per_usd", "units_per_usd_source", "machine_cost_source",
-                "electricity_rate_source", "power_source", "machine_cost_usd", "notes",
-                "api_note", "vs_api", "breakeven_output_tokens", "payback volume"):
-        assert key in section, f"derived.cost_crossover: {key} is not documented"
+                "electricity_rate_source", "power_source", "machine_cost_usd",
+                "electricity_rate_per_kwh", "tokens_per_sec", "power_watts", "notes", "api_note",
+                "vs_api", "api_name", "api_output_usd_per_1m", "api_citation", "read_date",
+                "local_usd_per_1m", "breakeven_output_tokens", "label",
+                "local_usd_per_1m_output_tokens"):
+        assert f"`{key}`" in section, f"derived.cost_crossover: {key} is not documented"
+    assert "payback volume" in section and "mandatory" in section
     assert "not wall power" in section or "on-die" in section

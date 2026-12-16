@@ -90,7 +90,7 @@ def test_non_usd_converts_and_records_the_fx(tmp_path):
     assert cc["inputs"]["machine_cost_usd"] == pytest.approx(998 / 50)
     assert cc["inputs"]["electricity_rate_per_kwh"] == pytest.approx(0.10 / 50)
     prov = cc["inputs"]["provenance"]
-    assert prov["machine_cost"] == 998 and prov["electricity_rate_per_kwh"] == 0.10
+    assert prov["machine_cost"] == 998 and prov["electricity_rate"] == 0.10
     assert prov["units_per_usd"] == 50 and prov["units_per_usd_source"] == "fx test source"
 
 
@@ -113,3 +113,70 @@ def test_a_blank_source_counts_as_missing(tmp_path, capsys):
     args[args.index("--machine-cost-source") + 1] = "  "
     assert "cost_crossover" not in _run(tmp_path, *args)["derived"]
     assert "--machine-cost-source" in capsys.readouterr().err
+
+
+def test_usd_with_an_exchange_rate_fails_before_the_run(tmp_path, capsys, monkeypatch):
+    loaded = []
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: loaded.append(1) or FakeRuntime())
+    out = tmp_path / "f.json"
+    rc = bench.main(argv(out, *FULL, "--units-per-usd", "85", "--units-per-usd-source", "fx"),
+                    RUNNER)
+    assert rc == 2 and not out.exists() and not loaded
+    assert "USD" in capsys.readouterr().err
+
+
+def test_a_missing_input_is_announced_before_the_run_when_any_cost_flag_is_given(
+    tmp_path, capsys
+):
+    _run(tmp_path, "--currency", "XTS")
+    err = capsys.readouterr().err
+    assert "will not be written" in err and "--units-per-usd" in err
+
+
+def test_an_ordinary_run_with_no_cost_flags_says_nothing_before_the_run(tmp_path, capsys):
+    _run(tmp_path)
+    assert "will not be written" not in capsys.readouterr().err
+
+
+def test_a_measured_zero_watts_still_writes_the_report_without_a_crossover(
+    tmp_path, capsys, monkeypatch
+):
+    from harness.power import PowerReading
+
+    class ZeroSampler:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def reading(self):
+            return PowerReading(avg_watts=0.0, samples=40, source="powermetrics",
+                                status="measured", window_s=20.0, expected_samples=40,
+                                min_watts=0.0, max_watts=0.0)
+
+    monkeypatch.setattr(bench, "PowerSampler", ZeroSampler)
+    args = [a for a in FULL if a not in ("--power-watts", "20")]
+    data = _run(tmp_path, *args)
+    assert "cost_crossover" not in data["derived"]
+    assert data["observed"]["power"]["status"] == "measured"  # the evidence is kept
+    assert "power" in capsys.readouterr().err
+
+
+def test_the_row_labels_say_the_power_was_assumed(tmp_path):
+    rows = _run(tmp_path, *FULL)["derived"]["cost_crossover"]["vs_api"]
+    assert rows and all("assumed" in r["label"] for r in rows)
+
+
+def test_the_block_bench_writes_has_exactly_the_documented_keys(tmp_path):
+    cc = _run(tmp_path, *FULL)["derived"]["cost_crossover"]
+    assert set(cc) == {"inputs", "local_usd_per_1m_output_tokens", "vs_api", "notes",
+                       "power_source"}
+    assert set(cc["inputs"]["provenance"]) == {
+        "machine_cost", "electricity_rate", "currency", "machine_cost_source",
+        "electricity_rate_source", "power_source",
+    }
+    assert cc["inputs"]["provenance"]["power_source"] == cc["power_source"]

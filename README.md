@@ -195,6 +195,7 @@ python -m harness.cost --tokens-per-sec <measured> --power-watts <measured> \
     --machine-cost-source "<invoice or store page, date>" \
     --electricity-rate-source "<your bill, or a tariff order with its page>"
 #    a non-USD currency also needs --units-per-usd <units per 1 USD> --units-per-usd-source "<rate, date>"
+#    sources are free text and are committed with the result: no account numbers or personal details
 ```
 
 Or through the Makefile: `make download`, `make ladder`, `make bench`, `make verdict`,

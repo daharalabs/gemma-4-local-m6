@@ -33,7 +33,13 @@ from models import get_variant
 from .concurrency import DEFAULT_LEVELS, find_max_users
 from .conditions import observe as observe_conditions
 from .conditions import quiet_problems
-from .cost import add_cost_arguments, cost_input_gaps, crossover_from_inputs, positive_float
+from .cost import (
+    add_cost_arguments,
+    cost_input_gaps,
+    cost_input_problems,
+    crossover_from_inputs,
+    positive_float,
+)
 from .hardware import BandwidthUnknownError, resolve_bandwidth, sysctl
 from .memory import MemorySampler, memory_limit, metal_read, metal_reset
 from .power import PowerSampler, sudo_ready
@@ -332,16 +338,16 @@ def _measure(
 
     # Derived: the cost crossover, only from complete, sourced inputs (no defaults, issue #26).
     watts = power_reading.avg_watts if power_reading.avg_watts is not None else args.power_watts
-    if tps.value == tps.value and tps.value > 0:
-        gaps = cost_input_gaps(
-            power_watts=watts, electricity_rate=args.electricity_rate,
-            machine_cost=args.machine_cost, currency=args.currency,
-            electricity_rate_source=args.electricity_rate_source,
-            machine_cost_source=args.machine_cost_source, units_per_usd=args.units_per_usd,
-            units_per_usd_source=args.units_per_usd_source,
-        )
+    if not (tps.value == tps.value and tps.value > 0):
+        print("no cost crossover in this file: no usable tokens/s", file=sys.stderr)
+    else:
+        kw = _cost_kwargs(args, watts)
+        gaps = cost_input_gaps(**kw)
+        problems = [] if gaps else cost_input_problems(**kw)
         if gaps:
             print("no cost crossover in this file; missing: " + ", ".join(gaps), file=sys.stderr)
+        elif problems:  # the measured evidence is still written; only the crossover is left out
+            print("no cost crossover in this file; " + "; ".join(problems), file=sys.stderr)
         else:
             power_source = (
                 "measured (powermetrics)" if power_reading.avg_watts is not None
@@ -349,15 +355,40 @@ def _measure(
             )
             crossover = crossover_from_inputs(
                 tokens_per_sec=tps.value, power_watts=watts, power_source=power_source,
-                electricity_rate=args.electricity_rate, machine_cost=args.machine_cost,
-                currency=args.currency, electricity_rate_source=args.electricity_rate_source,
-                machine_cost_source=args.machine_cost_source, units_per_usd=args.units_per_usd,
-                units_per_usd_source=args.units_per_usd_source,
+                **{k: v for k, v in kw.items() if k != "power_watts"},
             )
             report.derived["cost_crossover"] = crossover.as_dict()
             report.derived["cost_crossover"]["power_source"] = power_source
 
     return report
+
+
+def _cost_kwargs(args: argparse.Namespace, power_watts: float | None) -> dict:
+    return {
+        "power_watts": power_watts, "electricity_rate": args.electricity_rate,
+        "machine_cost": args.machine_cost, "currency": args.currency,
+        "electricity_rate_source": args.electricity_rate_source,
+        "machine_cost_source": args.machine_cost_source, "units_per_usd": args.units_per_usd,
+        "units_per_usd_source": args.units_per_usd_source,
+    }
+
+
+def _check_cost_inputs_before_the_run(args: argparse.Namespace) -> int | None:
+    """Fail fast on cost flags that cannot work, and say early what is missing: an hour-long
+    run should not be the way to find out. Silent for a run that gave no cost flag at all."""
+    kw = _cost_kwargs(args, args.power_watts)
+    given = [v for k, v in kw.items() if v is not None]
+    if not given:
+        return None
+    problems = cost_input_problems(**kw)
+    if problems:
+        print("error: " + "; ".join(problems), file=sys.stderr)
+        return 2
+    gaps = [g for g in cost_input_gaps(**kw) if not g.startswith("power")]  # may be measured
+    if gaps:
+        print("note: the cost crossover will not be written unless these are given: "
+              + ", ".join(gaps), file=sys.stderr)
+    return None
 
 
 _SUDO_HINT = (
@@ -589,6 +620,10 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
         raise SystemExit(
             f"refusing to overwrite {args.out} (pass --force to replace it, or --out elsewhere)"
         )
+
+    early = _check_cost_inputs_before_the_run(args)
+    if early is not None:
+        return early
 
     report = run_bench(args, runner)
     try:

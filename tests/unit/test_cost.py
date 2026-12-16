@@ -127,10 +127,10 @@ def test_cli_labels_power_assumed(capsys):
     assert "decode only" in out
 
 
-def test_cli_prints_the_api_note(capsys):
+def test_cli_prints_the_api_note(capsys, monkeypatch):
+    monkeypatch.setattr(cost, "API_PRICES", FAKE_API)  # a known note, not live reference text
     assert cost._main(_cli(*GOOD)) == 0
-    out = capsys.readouterr().out
-    assert "unconfirmed" in out or "Retirement" in out  # an ApiPrice.note from the real table
+    assert "note: n" in capsys.readouterr().out
 
 
 def test_cli_without_price_or_rate_exits_with_the_missing_input(capsys):
@@ -182,8 +182,9 @@ def _complete(**over):
 
 
 def test_zero_watts_is_an_error_not_a_missing_input():
-    # 0 W must not read as "no power figure": it is reported by the arithmetic, loudly.
+    # 0 W must not read as "no power figure": it is a named problem, and the arithmetic refuses.
     assert cost.cost_input_gaps(**_complete(power_watts=0.0)) == []
+    assert any("power" in m for m in cost.cost_input_problems(**_complete(power_watts=0.0)))
     with pytest.raises(ValueError, match="power_watts"):
         cost.crossover_from_inputs(
             tokens_per_sec=TPS, power_watts=0.0, power_source="x",
@@ -194,3 +195,59 @@ def test_zero_watts_is_an_error_not_a_missing_input():
 def test_a_complete_set_has_no_gaps_and_a_blank_source_is_one():
     assert cost.cost_input_gaps(**_complete()) == []
     assert cost.cost_input_gaps(**_complete(machine_cost_source="  ")) == ["--machine-cost-source"]
+
+
+def test_usd_with_an_exchange_rate_is_a_problem_not_silently_ignored():
+    # Almost certainly the wrong --currency for a price in another currency (about 85x off).
+    problems = cost.cost_input_problems(**_complete(units_per_usd=85.0))
+    assert any("USD" in m and "--units-per-usd" in m for m in problems)
+    problems = cost.cost_input_problems(**_complete(units_per_usd_source="fx"))
+    assert any("--units-per-usd-source" in m for m in problems)
+
+
+def test_the_cli_refuses_usd_with_an_exchange_rate(capsys):
+    with pytest.raises(SystemExit) as e:
+        cost._main(_cli(*GOOD, "--units-per-usd", "85", "--units-per-usd-source", "fx"))
+    assert e.value.code == 2 and "USD" in capsys.readouterr().err
+
+
+def test_a_conversion_that_overflows_is_a_problem():
+    bad = _complete(currency="XTS", units_per_usd=1e-320, units_per_usd_source="fx")
+    assert any("finite" in m or "positive" in m for m in cost.cost_input_problems(**bad))
+
+
+def test_a_clean_set_has_no_problems():
+    assert cost.cost_input_problems(**_complete()) == []
+    xts = _complete(currency="XTS", units_per_usd=50.0, units_per_usd_source="fx")
+    assert cost.cost_input_problems(**xts) == []
+
+
+def test_currency_case_and_whitespace_survive_the_pipeline():
+    assert cost.cost_input_gaps(**_complete(currency=" usd ")) == []
+    kw = {k: v for k, v in _complete(currency=" usd ").items() if k != "power_watts"}
+    x = cost.crossover_from_inputs(tokens_per_sec=TPS, power_watts=36.0, power_source="x", **kw)
+    assert x.provenance["currency"] == "USD" and "units_per_usd" not in x.provenance
+    kw = {k: v for k, v in _complete(currency=" xts ", units_per_usd=50.0,
+                                     units_per_usd_source="fx").items() if k != "power_watts"}
+    x = cost.crossover_from_inputs(tokens_per_sec=TPS, power_watts=36.0, power_source="x", **kw)
+    assert x.provenance["currency"] == "XTS" and x.provenance["units_per_usd"] == 50.0
+
+
+def test_the_provenance_rate_key_is_not_the_usd_rate_key():
+    kw = {k: v for k, v in _complete().items() if k != "power_watts"}
+    d = cost.crossover_from_inputs(tokens_per_sec=TPS, power_watts=36.0, power_source="x",
+                                   **kw).as_dict()
+    assert "electricity_rate" in d["inputs"]["provenance"]
+    assert "electricity_rate_per_kwh" not in d["inputs"]["provenance"]
+
+
+def test_the_row_label_follows_the_power_source():
+    measured = compute_crossover(TPS, WATTS, RATE, 998.0, api_prices=FAKE_API,
+                                 provenance={"power_source": "measured (powermetrics)"})
+    assumed = compute_crossover(TPS, WATTS, RATE, 998.0, api_prices=FAKE_API,
+                                provenance={"power_source": "assumed via --power-watts"})
+    bare = compute_crossover(TPS, WATTS, RATE, 998.0, api_prices=FAKE_API)
+    assert "power measured" in measured.results[0].label
+    for x in (assumed, bare):
+        assert "assumed" in x.results[0].label and "measured" not in x.results[0].label.replace(
+            "not measured", "")

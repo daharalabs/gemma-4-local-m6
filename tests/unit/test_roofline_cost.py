@@ -47,6 +47,7 @@ def test_breakeven_decreases_as_api_gets_pricier():
 
 
 def test_crossover_covers_every_api_row():
+    # 40 tok/s, 25 W, 0.30 and 1999 are synthetic arithmetic inputs: no measurement, rate or price.
     x = compute_crossover(
         tokens_per_sec=40, power_watts=25, electricity_rate_per_kwh=0.30, machine_cost_usd=1999
     )

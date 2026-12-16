@@ -159,7 +159,7 @@ def verdict(data: dict) -> str:
                 f"({prov.get('machine_cost_source')})."
             )
             lines.append(
-                f"  Electricity: {prov.get('electricity_rate_per_kwh')} {code}/kWh "
+                f"  Electricity: {prov.get('electricity_rate')} {code}/kWh "
                 f"({prov.get('electricity_rate_source')})."
             )
             if prov.get("units_per_usd") is not None:

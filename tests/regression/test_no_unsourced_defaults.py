@@ -32,9 +32,25 @@ def _tracked(*patterns):
 
 def test_no_0_30_or_1999_default_in_the_harness_makefile_readme_or_scripts():
     files = _tracked("harness/*.py", "Makefile", "README.md", "scripts/*", "website/index.html")
+    assert len(files) >= 10, "the scan found almost no files: is git available?"
     hits = []
     for path in files:
         for n, line in enumerate(path.read_text().splitlines(), 1):
             if re.search(r"(?<![\d.])(0\.30|1999)(?![\d])", line):
                 hits.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()}")
     assert not hits, "unsourced cost defaults found:\n" + "\n".join(hits)
+
+
+def test_on_die_power_is_never_called_wall_power():
+    """The figure is on-die CPU+GPU+ANE power; "wall power" may appear only to deny it."""
+    files = _tracked("harness/*.py", "analysis/*.py", "README.md", "FACTS.md", "SPEC.md",
+                     "website/index.html", "results/SCHEMA.md", "Makefile")
+    assert len(files) >= 10
+    hits = []
+    for path in files:
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            for m in re.finditer(r"wall[- ]power", line, re.IGNORECASE):
+                before = line[max(0, m.start() - 12):m.start()].lower()
+                if "not " not in before and "no " not in before and "not the " not in before:
+                    hits.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()[:120]}")
+    assert not hits, "on-die power described as wall power:\n" + "\n".join(hits)

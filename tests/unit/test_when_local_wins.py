@@ -196,7 +196,7 @@ def _with_crossover(**over) -> dict:
     d = _data()
     cc = {
         "inputs": {"provenance": {
-            "machine_cost": 999.0, "electricity_rate_per_kwh": 7.5, "currency": "XTS",
+            "machine_cost": 999.0, "electricity_rate": 7.5, "currency": "XTS",
             "machine_cost_source": "test price source",
             "electricity_rate_source": "test rate source",
             "units_per_usd": 50.0, "units_per_usd_source": "test fx source",
@@ -214,7 +214,8 @@ def _with_crossover(**over) -> dict:
 
 def test_the_cost_section_prints_where_each_input_came_from():
     text = verdict(_with_crossover())
-    for phrase in ("test price source", "test rate source", "test fx source", "XTS"):
+    for phrase in ("test price source", "test rate source", "test fx source", "XTS",
+                   "Electricity: 7.5 XTS/kWh"):
         assert phrase in text
 
 
@@ -226,7 +227,7 @@ def test_the_cost_section_prints_the_api_note_and_the_basis_notes():
 
 def test_the_cost_section_says_payback_not_a_universal_verdict():
     text = verdict(_with_crossover())
-    assert "payback" in text
+    assert "local wins above 1,234,567 output tokens (payback volume)" in text
 
 
 def test_an_old_file_without_provenance_still_renders():
