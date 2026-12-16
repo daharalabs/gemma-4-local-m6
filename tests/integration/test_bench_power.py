@@ -38,6 +38,12 @@ def runtimes(monkeypatch):
     return built
 
 
+# Synthetic cost inputs, so a crossover is written: test inputs, not a price or a rate.
+COST = ["--machine-cost", "998", "--electricity-rate", "0.10", "--currency", "USD",
+        "--machine-cost-source", "synthetic test input",
+        "--electricity-rate-source", "synthetic test input"]
+
+
 def argv(out, *extra):
     return [
         "--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170",
@@ -93,19 +99,22 @@ def test_a_measured_reading_sets_the_envelope_the_label_and_the_cost_source(
     tmp_path, runtimes, measured
 ):
     out = tmp_path / "f.json"
-    assert bench.main(argv(out), RUNNER) == 0
+    assert bench.main(argv(out, *COST), RUNNER) == 0
     data = json.loads(out.read_text())
     assert data["env"]["power_source"] == "powermetrics"
     power = data["observed"]["power"]
     assert power["label"] == "MEASURE" and power["avg_watts"] == 4.5 and power["samples"] == 40
     assert data["derived"]["cost_crossover"]["power_source"] == "measured (powermetrics)"
+    rows = data["derived"]["cost_crossover"]["vs_api"]
+    assert rows and all("power measured" in r["label"] for r in rows)
 
 
 def test_power_watts_is_still_an_assumption_when_nothing_was_measured(tmp_path, runtimes):
     out = tmp_path / "f.json"
-    assert bench.main(argv(out, "--power-watts", "20"), RUNNER) == 0
+    assert bench.main(argv(out, "--power-watts", "20", *COST), RUNNER) == 0
     data = json.loads(out.read_text())
     assert "assumed" in data["derived"]["cost_crossover"]["power_source"]
+    assert all("power assumed" in r["label"] for r in data["derived"]["cost_crossover"]["vs_api"])
     assert data["env"]["power_source"] is None
     assert data["observed"]["power"]["status"] == "not-installed"
 

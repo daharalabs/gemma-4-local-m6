@@ -22,7 +22,7 @@ import sys
 
 # results/SCHEMA.md. Committed files are never edited, so every version the code has written
 # stays readable; 1.0 and 1.1 files lack the observed/protocol blocks and are refused.
-KNOWN_SCHEMAS = {"1.2", "1.3", "1.4"}
+KNOWN_SCHEMAS = {"1.2", "1.3", "1.4", "1.5"}
 
 
 def _runs_by_metric(data: dict) -> dict[str, dict]:
@@ -151,25 +151,45 @@ def verdict(data: dict) -> str:
         local_1m = cost.get("local_usd_per_1m_output_tokens")
         src = cost.get("power_source", "")
         lines.append(f"  Local marginal cost: ${local_1m:.4f} per 1M output tokens ({src}).")
+        prov = (cost.get("inputs") or {}).get("provenance")
+        if prov:
+            code = prov.get("currency", "")
+            lines.append(
+                f"  Machine: {prov.get('machine_cost'):,} {code} "
+                f"({prov.get('machine_cost_source')})."
+            )
+            lines.append(
+                f"  Electricity: {prov.get('electricity_rate')} {code}/kWh "
+                f"({prov.get('electricity_rate_source')})."
+            )
+            if prov.get("units_per_usd") is not None:
+                lines.append(
+                    f"  Exchange: {prov['units_per_usd']} {code} per USD "
+                    f"({prov.get('units_per_usd_source')})."
+                )
         for row in cost.get("vs_api", []):
             n = row.get("breakeven_output_tokens")
+            head = (
+                f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, "
+                f"read {row['read_date']}): "
+            )
             if n is None:
                 lines.append(
-                    f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, "
-                    f"read {row['read_date']}): "
-                    "local does not win on cost alone; the case rests on latency or privacy."
+                    head + "local does not win on cost alone; the case rests on latency or privacy."
                 )
             else:
-                lines.append(
-                    f"  vs {row['api_name']} (${row['api_output_usd_per_1m']}/1M, "
-                    f"read {row['read_date']}): "
-                    f"local wins above {n:,} output tokens."
-                )
+                lines.append(head + f"local wins above {n:,} output tokens (payback volume).")
+            if row.get("api_note"):
+                lines.append(f"      note: {row['api_note']}")
+        for note in cost.get("notes", []):
+            lines.append(f"  {note}")
     else:
         lines.append(
-            "  (no cost crossover in this file: pass a measured --power-watts or run where"
+            "  (no cost crossover in this file: it needs a power figure plus --electricity-rate,"
         )
-        lines.append("  powermetrics is available, so the crossover uses a real power figure.)")
+        lines.append(
+            "  --machine-cost, --currency and a source for each; there are no defaults.)"
+        )
     lines.append("")
 
     # The roofline gap, stated honestly.

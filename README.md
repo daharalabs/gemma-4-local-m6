@@ -188,9 +188,14 @@ python -m harness.bench --model ./models/build/E4B-Q4_K_M.gguf \
 python -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
 python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis
 
-# 6. the cost crossover from your measured decode rate and on-die power (not wall power)
+# 6. the cost crossover: your decode rate, your on-die power (not wall power), and YOUR
+#    price and electricity rate, each with where it comes from (there are no defaults)
 python -m harness.cost --tokens-per-sec <measured> --power-watts <measured> \
-    --electricity-rate 0.30 --machine-cost 1999
+    --machine-cost <price> --electricity-rate <per kWh> --currency <USD|INR|...> \
+    --machine-cost-source "<invoice or store page, date>" \
+    --electricity-rate-source "<your bill, or a tariff order with its page>"
+#    a non-USD currency also needs --units-per-usd <units per 1 USD> --units-per-usd-source "<rate, date>"
+#    sources are free text and are committed with the result: no account numbers or personal details
 ```
 
 Or through the Makefile: `make download`, `make ladder`, `make bench`, `make verdict`,

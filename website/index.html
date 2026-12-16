@@ -305,7 +305,7 @@
       <div class="num">6</div>
       <div>
         <h3>Draw the charts and check the crossover</h3>
-        <div class="row"><span class="k">What</span>Plot ms/token, tokens/sec against the ceiling, and the cost crossover from your measured decode rate and wall power.</div>
+        <div class="row"><span class="k">What</span>Plot ms/token, tokens/sec against the ceiling, and the cost crossover from your measured decode rate and on-die power (not wall power).</div>
         <div class="row"><span class="k">Why</span>The crossover is a formula, not a fixed number: below the break-even volume the API is cheaper, above it local is.</div>
         <div class="row"><span class="k">How</span>Run the plots, then the cost step with your measured figures.</div>
         <span class="chip">python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis</span>
@@ -389,9 +389,10 @@
 <span class="k">python</span> -m analysis.when_local_wins --results results/m6-32gb/E4B-mlx-int4.json
 <span class="k">python</span> -m analysis.plots <span class="s">'results/m6-32gb/*.json'</span> --out-dir analysis
 
-<span class="c"># 6. the cost crossover from your measured decode rate and wall power</span>
+<span class="c"># 6. the cost crossover: your decode rate, on-die power (not wall power), and your own price and rate, each with its source</span>
 <span class="k">python</span> -m harness.cost --tokens-per-sec &lt;measured&gt; --power-watts &lt;measured&gt; <span class="p">\</span>
-    --electricity-rate 0.30 --machine-cost 1999</pre>
+    --machine-cost &lt;price&gt; --electricity-rate &lt;per kWh&gt; --currency &lt;USD|INR&gt; <span class="p">\</span>
+    --machine-cost-source <span class="s">"&lt;invoice, date&gt;"</span> --electricity-rate-source <span class="s">"&lt;bill or tariff order&gt;"</span></pre>
     </div>
     <p class="cap">Or through the Makefile: <span class="inline">make download</span>, <span class="inline">make ladder</span>, <span class="inline">make bench</span>, <span class="inline">make verdict</span>, <span class="inline">make plots</span>, <span class="inline">make test</span>. To prove the harness works before a big download: <span class="inline">make smoke</span>. To run one variant end to end: <span class="inline">scripts/run_full_ladder.sh E4B mlx</span>.</p>
   </div>

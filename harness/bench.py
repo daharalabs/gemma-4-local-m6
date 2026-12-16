@@ -33,7 +33,13 @@ from models import get_variant
 from .concurrency import DEFAULT_LEVELS, find_max_users
 from .conditions import observe as observe_conditions
 from .conditions import quiet_problems
-from .cost import compute_crossover
+from .cost import (
+    add_cost_arguments,
+    cost_input_gaps,
+    cost_input_problems,
+    crossover_from_inputs,
+    positive_float,
+)
 from .hardware import BandwidthUnknownError, resolve_bandwidth, sysctl
 from .memory import MemorySampler, memory_limit, metal_read, metal_reset
 from .power import PowerSampler, sudo_ready
@@ -330,22 +336,69 @@ def _measure(
     report.derived["roofline"] = {**rl.as_dict(), "basis": rl_note}
     report.derived["weight_memory_gb"] = round(weight_memory_gb(params_b, args.quant), 3)
 
-    # Derived: the cost crossover, only if we have a power figure (measured or passed).
+    # Derived: the cost crossover, only from complete, sourced inputs (no defaults, issue #26).
     watts = power_reading.avg_watts if power_reading.avg_watts is not None else args.power_watts
-    if watts and tps.value == tps.value and tps.value > 0:
-        crossover = compute_crossover(
-            tokens_per_sec=tps.value,
-            power_watts=watts,
-            electricity_rate_per_kwh=args.electricity_rate,
-            machine_cost_usd=args.machine_cost,
-        )
-        report.derived["cost_crossover"] = crossover.as_dict()
-        report.derived["cost_crossover"]["power_source"] = (
-            "measured (powermetrics)" if power_reading.avg_watts is not None
-            else "assumed via --power-watts (not measured)"
-        )
+    cost_requested = any(v is not None for v in _cost_kwargs(args, watts).values())
+    if not (tps.value == tps.value and tps.value > 0):
+        if cost_requested:
+            print("no cost crossover in this file: no usable tokens/s", file=sys.stderr)
+    elif cost_requested:
+        kw = _cost_kwargs(args, watts)
+        gaps = cost_input_gaps(**kw)
+        problems = [] if gaps else cost_input_problems(**kw)
+        if gaps:
+            print("no cost crossover in this file; missing: " + ", ".join(gaps), file=sys.stderr)
+        elif problems:  # the measured evidence is still written; only the crossover is left out
+            print("no cost crossover in this file; " + "; ".join(problems), file=sys.stderr)
+        else:
+            power_source = (
+                "measured (powermetrics)" if power_reading.avg_watts is not None
+                else "assumed via --power-watts (not measured)"
+            )
+            try:
+                crossover = crossover_from_inputs(
+                    tokens_per_sec=tps.value, power_watts=watts, power_source=power_source,
+                    **{k: v for k, v in kw.items() if k != "power_watts"},
+                )
+                block = crossover.as_dict()
+            except (ValueError, OverflowError) as exc:  # absurd inputs: keep the measurements
+                print(f"no cost crossover in this file; {exc}", file=sys.stderr)
+            else:
+                block["power_source"] = power_source
+                report.derived["cost_crossover"] = block
 
     return report
+
+
+def _cost_kwargs(args: argparse.Namespace, power_watts: float | None) -> dict:
+    return {
+        "power_watts": power_watts, "electricity_rate": args.electricity_rate,
+        "machine_cost": args.machine_cost, "currency": args.currency,
+        "electricity_rate_source": args.electricity_rate_source,
+        "machine_cost_source": args.machine_cost_source, "units_per_usd": args.units_per_usd,
+        "units_per_usd_source": args.units_per_usd_source,
+    }
+
+
+def _check_cost_inputs_before_the_run(args: argparse.Namespace) -> int | None:
+    """Fail fast on cost flags that cannot work, and say early what is missing: an hour-long
+    run should not be the way to find out. Silent for a run that gave no cost flag at all."""
+    kw = _cost_kwargs(args, args.power_watts)
+    if not any(v is not None for k, v in kw.items() if k != "power_watts"):
+        return None  # no cost flag: a plain run, or only an assumed power; nothing to announce
+    problems = cost_input_problems(**kw)
+    if problems:
+        print("error: " + "; ".join(problems), file=sys.stderr)
+        return 2
+    power_may_be_measured = getattr(args, "power", "auto") != "off"
+    gaps = [
+        g for g in cost_input_gaps(**kw)
+        if not power_may_be_measured or not g.startswith("power")
+    ]
+    if gaps:
+        print("note: the cost crossover will not be written unless these are given: "
+              + ", ".join(gaps), file=sys.stderr)
+    return None
 
 
 _SUDO_HINT = (
@@ -516,20 +569,14 @@ def build_parser() -> argparse.ArgumentParser:
         "is on-die CPU+GPU+ANE power, not wall power.",
     )
     # cost
-    p.add_argument(
-        "--electricity-rate", type=float, default=0.30, help="$/kWh for the cost crossover."
-    )
-    p.add_argument(
-        "--machine-cost",
-        type=float,
-        default=1999.0,
-        help="Machine cost attributed to the workload, USD.",
-    )
+    add_cost_arguments(p)
     p.add_argument(
         "--power-watts",
-        type=float,
+        type=positive_float,
         default=None,
-        help="Fallback power if powermetrics is unavailable. Marked 'assumed', not measured.",
+        help="Fallback power if powermetrics is unavailable. Marked 'assumed', not measured. "
+        "The cost crossover also needs --electricity-rate, --machine-cost, --currency and a "
+        "source for each (there are no defaults).",
     )
     # llama.cpp
     p.add_argument("--llama-server-url", default=os.environ.get("LLAMA_SERVER_URL"),
@@ -583,6 +630,10 @@ def main(argv: list[str] | None = None, runner=sysctl) -> int:
         raise SystemExit(
             f"refusing to overwrite {args.out} (pass --force to replace it, or --out elsewhere)"
         )
+
+    early = _check_cost_inputs_before_the_run(args)
+    if early is not None:
+        return early
 
     report = run_bench(args, runner)
     try:

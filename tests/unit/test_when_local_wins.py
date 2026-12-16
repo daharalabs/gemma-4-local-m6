@@ -190,3 +190,53 @@ def test_a_ramp_that_never_broke_the_budget_is_a_lower_bound_not_a_ceiling(limit
     assert "at least 8 concurrent users" in text and why in text
     assert "where throughput wins" not in text  # nothing was measured above the ramp
     assert "Held 8 concurrent users" not in text
+
+
+def _with_crossover(**over) -> dict:
+    d = _data()
+    cc = {
+        "inputs": {"provenance": {
+            "machine_cost": 999.0, "electricity_rate": 7.5, "currency": "XTS",
+            "machine_cost_source": "test price source",
+            "electricity_rate_source": "test rate source",
+            "units_per_usd": 50.0, "units_per_usd_source": "test fx source",
+            "power_source": "assumed via --power-watts (not measured)",
+        }},
+        "local_usd_per_1m_output_tokens": 0.1234, "power_source": "assumed via --power-watts",
+        "vs_api": [{"api_name": "X", "api_output_usd_per_1m": 0.4, "read_date": "d",
+                    "api_note": "a dated warning about X", "breakeven_output_tokens": 1234567}],
+        "notes": ["payback volume: a test note", "decode only: another test note"],
+    }
+    cc.update(over)
+    d["derived"]["cost_crossover"] = cc
+    return d
+
+
+def test_the_cost_section_prints_where_each_input_came_from():
+    text = verdict(_with_crossover())
+    for phrase in ("test price source", "test rate source", "test fx source", "XTS",
+                   "Electricity: 7.5 XTS/kWh"):
+        assert phrase in text
+
+
+def test_the_cost_section_prints_the_api_note_and_the_basis_notes():
+    text = verdict(_with_crossover())
+    assert "a dated warning about X" in text
+    assert "payback volume: a test note" in text and "decode only: another test note" in text
+
+
+def test_the_cost_section_says_payback_not_a_universal_verdict():
+    text = verdict(_with_crossover())
+    assert "local wins above 1,234,567 output tokens (payback volume)" in text
+
+
+def test_an_old_file_without_provenance_still_renders():
+    d = _with_crossover()
+    del d["derived"]["cost_crossover"]["inputs"]
+    del d["derived"]["cost_crossover"]["notes"]
+    assert "local wins above 1,234,567" in verdict(d)
+
+
+def test_a_file_without_a_crossover_says_which_inputs_it_needs():
+    text = verdict(_data())
+    assert "--electricity-rate" in text and "--machine-cost" in text and "source" in text

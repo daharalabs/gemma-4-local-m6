@@ -134,7 +134,7 @@ class Report:
     derived: dict = field(default_factory=dict)
     observed: dict = field(default_factory=dict)  # readings taken during the run: [MEASURE]
     protocol: dict = field(default_factory=dict)  # what was run, so the protocol is checkable
-    schema_version: str = "1.4"
+    schema_version: str = "1.5"
 
     labels: dict = field(
         default_factory=lambda: {
@@ -200,7 +200,7 @@ class Report:
             + (f", {e.memory_bandwidth_gb_s} GB/s" if e.memory_bandwidth_gb_s else ""),
             f"  runtime : {e.runtime} {e.runtime_version}   os: {e.os}   python: {e.python}",
             "  power   : "
-            f"{e.power_source or 'not read (cost falls back to an assumed watt figure)'}",
+            f"{e.power_source or 'not read (a cost crossover then needs --power-watts, assumed)'}",
             "",
             f"  {'model':<8} {'quant':<12} {'metric':<20} {'value':>12} {'stdev':>10}  [label]",
         ]

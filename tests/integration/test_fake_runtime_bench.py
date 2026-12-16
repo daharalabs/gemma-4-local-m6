@@ -34,8 +34,9 @@ def _args(**over) -> argparse.Namespace:
         model="m", variant="E4B", runtime="fake", llama_server_url=None, spawn_server=False,
         context=4096, prompt="hello world", max_tokens=5, iters=2, warmup=1,
         memory_limit_gb=32.0, bandwidth_gb_s=170, quant="four_bit", quant_detail="test",
-        concurrency=False, budget_ms=50.0, electricity_rate=0.30, machine_cost=1999.0,
-        power_watts=None, server_pid=None,
+        concurrency=False, budget_ms=50.0, power_watts=None, server_pid=None,
+        electricity_rate=None, machine_cost=None, currency=None, units_per_usd=None,
+        electricity_rate_source=None, machine_cost_source=None, units_per_usd_source=None,
     )
     for k, v in over.items():
         setattr(ns, k, v)
