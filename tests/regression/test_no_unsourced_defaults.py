@@ -44,13 +44,13 @@ def test_no_0_30_or_1999_default_in_the_harness_makefile_readme_or_scripts():
 def test_on_die_power_is_never_called_wall_power():
     """The figure is on-die CPU+GPU+ANE power; "wall power" may appear only to deny it."""
     files = _tracked("harness/*.py", "analysis/*.py", "README.md", "FACTS.md", "SPEC.md",
-                     "website/index.html", "results/SCHEMA.md", "Makefile")
+                     "website/index.html", "results/SCHEMA.md", "Makefile", "scripts/*",
+                     "docs/HANDOFF.md", "docs/ROADMAP.md")
     assert len(files) >= 10
+    denial = re.compile(r"\b(?:not|no|nor|never|without)\b[^.]{0,30}wall[- ]power", re.IGNORECASE)
     hits = []
     for path in files:
         for n, line in enumerate(path.read_text().splitlines(), 1):
-            for m in re.finditer(r"wall[- ]power", line, re.IGNORECASE):
-                before = line[max(0, m.start() - 12):m.start()].lower()
-                if "not " not in before and "no " not in before and "not the " not in before:
-                    hits.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()[:120]}")
+            if re.search(r"wall[- ]power", line, re.IGNORECASE) and not denial.search(line):
+                hits.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()[:120]}")
     assert not hits, "on-die power described as wall power:\n" + "\n".join(hits)

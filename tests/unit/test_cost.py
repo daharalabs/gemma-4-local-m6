@@ -197,11 +197,12 @@ def test_a_complete_set_has_no_gaps_and_a_blank_source_is_one():
     assert cost.cost_input_gaps(**_complete(machine_cost_source="  ")) == ["--machine-cost-source"]
 
 
-def test_usd_with_an_exchange_rate_is_a_problem_not_silently_ignored():
+@pytest.mark.parametrize("currency", ["USD", "usd", " usd ", "Usd"])
+def test_usd_with_an_exchange_rate_is_a_problem_not_silently_ignored(currency):
     # Almost certainly the wrong --currency for a price in another currency (about 85x off).
-    problems = cost.cost_input_problems(**_complete(units_per_usd=85.0))
+    problems = cost.cost_input_problems(**_complete(currency=currency, units_per_usd=85.0))
     assert any("USD" in m and "--units-per-usd" in m for m in problems)
-    problems = cost.cost_input_problems(**_complete(units_per_usd_source="fx"))
+    problems = cost.cost_input_problems(**_complete(currency=currency, units_per_usd_source="fx"))
     assert any("--units-per-usd-source" in m for m in problems)
 
 
@@ -247,6 +248,9 @@ def test_the_row_label_follows_the_power_source():
     assumed = compute_crossover(TPS, WATTS, RATE, 998.0, api_prices=FAKE_API,
                                 provenance={"power_source": "assumed via --power-watts"})
     bare = compute_crossover(TPS, WATTS, RATE, 998.0, api_prices=FAKE_API)
+    guess = compute_crossover(TPS, WATTS, RATE, 998.0, api_prices=FAKE_API,
+                              provenance={"power_source": "my own guess"})
+    assert "power assumed" in guess.results[0].label  # only a "measured..." source counts
     assert "power measured" in measured.results[0].label
     for x in (assumed, bare):
         assert "assumed" in x.results[0].label and "measured" not in x.results[0].label.replace(

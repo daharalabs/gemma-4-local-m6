@@ -163,7 +163,7 @@ def test_a_measured_zero_watts_still_writes_the_report_without_a_crossover(
     data = _run(tmp_path, *args)
     assert "cost_crossover" not in data["derived"]
     assert data["observed"]["power"]["status"] == "measured"  # the evidence is kept
-    assert "power" in capsys.readouterr().err
+    assert "power_watts must be a positive" in capsys.readouterr().err
 
 
 def test_the_row_labels_say_the_power_was_assumed(tmp_path):
@@ -180,3 +180,39 @@ def test_the_block_bench_writes_has_exactly_the_documented_keys(tmp_path):
         "electricity_rate_source", "power_source",
     }
     assert cc["inputs"]["provenance"]["power_source"] == cc["power_source"]
+
+
+def test_an_absurd_price_keeps_the_measurements_and_leaves_the_crossover_out(tmp_path, capsys):
+    args = list(FULL)
+    args[args.index("--machine-cost") + 1] = "1e308"
+    data = _run(tmp_path, *args)
+    assert "cost_crossover" not in data["derived"] and data["runs"]
+    assert "no cost crossover" in capsys.readouterr().err
+
+
+def test_power_off_with_no_watts_is_announced_before_the_run(tmp_path, capsys):
+    args = [a for a in FULL if a not in ("--power-watts", "20")]
+    _run(tmp_path, *args, "--power", "off")
+    err = capsys.readouterr().err
+    assert "will not be written" in err.split("no cost crossover")[0]
+    assert "power" in err.split("no cost crossover")[0]
+
+
+def test_power_alone_or_an_ordinary_run_prints_nothing_about_cost(tmp_path, capsys):
+    _run(tmp_path)
+    assert capsys.readouterr().err == ""
+    out = tmp_path / "g.json"
+    assert bench.main(argv(out, "--power-watts", "20"), RUNNER) == 0
+    assert "will not be written" not in capsys.readouterr().err  # only a cost flag triggers it
+
+
+def test_a_nan_decode_rate_says_why_there_is_no_crossover(tmp_path, capsys, monkeypatch):
+    class Nothing(FakeRuntime):
+        pass
+
+    monkeypatch.setattr(bench, "load_runtime", lambda name, **kw: Nothing())
+    monkeypatch.setattr(bench.statistics, "median", lambda xs: float("nan"))
+    out = tmp_path / "n.json"
+    rc = bench.main(argv(out, *FULL), RUNNER)
+    err = capsys.readouterr().err
+    assert rc == 1 and "no usable tokens/s" in err  # and a run with no measurement is not written

@@ -105,6 +105,8 @@ def test_a_measured_reading_sets_the_envelope_the_label_and_the_cost_source(
     power = data["observed"]["power"]
     assert power["label"] == "MEASURE" and power["avg_watts"] == 4.5 and power["samples"] == 40
     assert data["derived"]["cost_crossover"]["power_source"] == "measured (powermetrics)"
+    rows = data["derived"]["cost_crossover"]["vs_api"]
+    assert rows and all("power measured" in r["label"] for r in rows)
 
 
 def test_power_watts_is_still_an_assumption_when_nothing_was_measured(tmp_path, runtimes):
@@ -112,6 +114,7 @@ def test_power_watts_is_still_an_assumption_when_nothing_was_measured(tmp_path, 
     assert bench.main(argv(out, "--power-watts", "20", *COST), RUNNER) == 0
     data = json.loads(out.read_text())
     assert "assumed" in data["derived"]["cost_crossover"]["power_source"]
+    assert all("power assumed" in r["label"] for r in data["derived"]["cost_crossover"]["vs_api"])
     assert data["env"]["power_source"] is None
     assert data["observed"]["power"]["status"] == "not-installed"
 

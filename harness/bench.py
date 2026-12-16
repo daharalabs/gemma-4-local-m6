@@ -338,9 +338,11 @@ def _measure(
 
     # Derived: the cost crossover, only from complete, sourced inputs (no defaults, issue #26).
     watts = power_reading.avg_watts if power_reading.avg_watts is not None else args.power_watts
+    cost_requested = any(v is not None for v in _cost_kwargs(args, watts).values())
     if not (tps.value == tps.value and tps.value > 0):
-        print("no cost crossover in this file: no usable tokens/s", file=sys.stderr)
-    else:
+        if cost_requested:
+            print("no cost crossover in this file: no usable tokens/s", file=sys.stderr)
+    elif cost_requested:
         kw = _cost_kwargs(args, watts)
         gaps = cost_input_gaps(**kw)
         problems = [] if gaps else cost_input_problems(**kw)
@@ -353,12 +355,17 @@ def _measure(
                 "measured (powermetrics)" if power_reading.avg_watts is not None
                 else "assumed via --power-watts (not measured)"
             )
-            crossover = crossover_from_inputs(
-                tokens_per_sec=tps.value, power_watts=watts, power_source=power_source,
-                **{k: v for k, v in kw.items() if k != "power_watts"},
-            )
-            report.derived["cost_crossover"] = crossover.as_dict()
-            report.derived["cost_crossover"]["power_source"] = power_source
+            try:
+                crossover = crossover_from_inputs(
+                    tokens_per_sec=tps.value, power_watts=watts, power_source=power_source,
+                    **{k: v for k, v in kw.items() if k != "power_watts"},
+                )
+                block = crossover.as_dict()
+            except (ValueError, OverflowError) as exc:  # absurd inputs: keep the measurements
+                print(f"no cost crossover in this file; {exc}", file=sys.stderr)
+            else:
+                block["power_source"] = power_source
+                report.derived["cost_crossover"] = block
 
     return report
 
@@ -377,14 +384,17 @@ def _check_cost_inputs_before_the_run(args: argparse.Namespace) -> int | None:
     """Fail fast on cost flags that cannot work, and say early what is missing: an hour-long
     run should not be the way to find out. Silent for a run that gave no cost flag at all."""
     kw = _cost_kwargs(args, args.power_watts)
-    given = [v for k, v in kw.items() if v is not None]
-    if not given:
-        return None
+    if not any(v is not None for k, v in kw.items() if k != "power_watts"):
+        return None  # no cost flag: a plain run, or only an assumed power; nothing to announce
     problems = cost_input_problems(**kw)
     if problems:
         print("error: " + "; ".join(problems), file=sys.stderr)
         return 2
-    gaps = [g for g in cost_input_gaps(**kw) if not g.startswith("power")]  # may be measured
+    power_may_be_measured = getattr(args, "power", "auto") != "off"
+    gaps = [
+        g for g in cost_input_gaps(**kw)
+        if not power_may_be_measured or not g.startswith("power")
+    ]
     if gaps:
         print("note: the cost crossover will not be written unless these are given: "
               + ", ".join(gaps), file=sys.stderr)
