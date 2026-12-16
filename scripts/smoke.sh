@@ -17,8 +17,10 @@ python -m pytest -q
 echo ">> 2. roofline worked example (FACTS §8)"
 python -m harness.roofline
 
-echo ">> 3. cost crossover math with example measured inputs (labelled as an example)"
-python -m harness.cost --tokens-per-sec 40 --power-watts 25 --electricity-rate 0.30 --machine-cost 1999
+echo ">> 3. cost crossover arithmetic on synthetic smoke inputs (not a price, a rate or a measurement)"
+python -m harness.cost --tokens-per-sec 40 --power-watts 25 --electricity-rate 0.10 \
+    --machine-cost 1000 --currency USD --electricity-rate-source "smoke-test input" \
+    --machine-cost-source "smoke-test input"
 
 if [ -n "${SMOKE_MODEL:-}" ]; then
   VARIANT="${SMOKE_VARIANT:-E2B}"

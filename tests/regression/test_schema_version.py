@@ -13,7 +13,7 @@ SCHEMA_MD = (Path(__file__).resolve().parents[2] / "results" / "SCHEMA.md").read
 def test_schema_md_example_matches_code_version():
     m = re.search(r'"schema_version":\s*"([^"]+)"', SCHEMA_MD)
     assert m
-    assert m.group(1) == Report.__dataclass_fields__["schema_version"].default == "1.4"
+    assert m.group(1) == Report.__dataclass_fields__["schema_version"].default == "1.5"
 
 
 def test_schema_md_has_a_changelog_for_every_bump():
@@ -21,13 +21,14 @@ def test_schema_md_has_a_changelog_for_every_bump():
     assert "1.1 → 1.2" in SCHEMA_MD
     assert "1.2 → 1.3" in SCHEMA_MD
     assert "1.3 → 1.4" in SCHEMA_MD
+    assert "1.4 → 1.5" in SCHEMA_MD
 
 
 def test_the_reader_knows_every_version_the_changelog_names():
     from analysis.when_local_wins import KNOWN_SCHEMAS
 
     # Committed files are never edited, so the reader keeps every version it has been given.
-    assert {"1.2", "1.3", "1.4"} <= KNOWN_SCHEMAS
+    assert {"1.2", "1.3", "1.4", "1.5"} <= KNOWN_SCHEMAS
     assert Report.__dataclass_fields__["schema_version"].default in KNOWN_SCHEMAS
 
 
@@ -64,3 +65,14 @@ def test_schema_documents_every_observed_power_field_in_its_own_section():
                 "too-few-samples", "off"):
         assert f"`{key}`" in section, f"observed.power: {key} is not documented"
     assert "not wall power" in section
+
+
+def test_schema_documents_every_cost_crossover_field_in_its_own_section():
+    start = SCHEMA_MD.index("### `derived.cost_crossover`")
+    section = SCHEMA_MD[start:SCHEMA_MD.index("## `observed.server`")]
+    for key in ("inputs", "provenance", "machine_cost", "electricity_rate_per_kwh", "currency",
+                "units_per_usd", "units_per_usd_source", "machine_cost_source",
+                "electricity_rate_source", "power_source", "machine_cost_usd", "notes",
+                "api_note", "vs_api", "breakeven_output_tokens", "payback volume"):
+        assert key in section, f"derived.cost_crossover: {key} is not documented"
+    assert "not wall power" in section or "on-die" in section

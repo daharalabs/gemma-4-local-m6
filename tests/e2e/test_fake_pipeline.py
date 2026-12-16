@@ -31,7 +31,11 @@ def test_bench_verdict_and_plots_run_end_to_end(tmp_path, capsys):
     results = tmp_path / "run" / "fake.json"
     rc = bench.main(
         ["--model", "m", "--variant", "E4B", "--runtime", "fake", "--bandwidth-gb-s", "170",
-         "--iters", "3", "--max-tokens", "5", "--power-watts", "20",  # synthetic, for the cost plot
+         "--iters", "3", "--max-tokens", "5",
+         "--power-watts", "20",  # synthetic test inputs, not evidence: an assumed power,
+         "--machine-cost", "998", "--electricity-rate", "0.10", "--currency", "USD",  # a made-up
+         "--machine-cost-source", "synthetic test input",  # price and rate
+         "--electricity-rate-source", "synthetic test input",
          "--out", str(results)],
         RUNNER,
     )

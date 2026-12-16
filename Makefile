@@ -14,8 +14,14 @@ ITERS   ?= 5
 MAXTOK  ?= 128
 OUT     ?=
 RESULT  ?= results/m6-32gb/$(VARIANT)-$(RUNTIME)-int4.json
-RATE    ?= 0.30
-COST    ?= 1999
+# Cost inputs have NO defaults: pass your own, each with where it comes from.
+RATE    ?=
+COST    ?=
+CURRENCY ?=
+RATE_SOURCE ?=
+COST_SOURCE ?=
+UNITS_PER_USD ?=
+UNITS_PER_USD_SOURCE ?=
 GGUF    ?= ./models/build/$(VARIANT)-Q4_K_M.gguf
 
 .PHONY: help install install-mlx install-export download ladder bench smoke serve-gguf \
@@ -56,9 +62,14 @@ concurrency:  ## Ramp concurrency against a running llama-server (PARALLEL=<its 
 		--quant $(QUANT) $(if $(GGUF_DETAIL),--quant-detail $(GGUF_DETAIL)) --concurrency --budget-ms 50 \
 		$(REQUIRE_QUIET) $(if $(SERVER_PID),--server-pid $(SERVER_PID)) $(if $(PARALLEL),--parallel $(PARALLEL))
 
-cost:  ## Cost crossover from MEASURED inputs (pass TPS=.. WATTS=..)
+cost:  ## Cost crossover (TPS WATTS RATE COST CURRENCY RATE_SOURCE COST_SOURCE; non-USD also UNITS_PER_USD UNITS_PER_USD_SOURCE)
 	python -m harness.cost --tokens-per-sec $(TPS) --power-watts $(WATTS) \
-		--electricity-rate $(RATE) --machine-cost $(COST)
+		$(if $(RATE),--electricity-rate $(RATE)) $(if $(COST),--machine-cost $(COST)) \
+		$(if $(CURRENCY),--currency $(CURRENCY)) \
+		$(if $(RATE_SOURCE),--electricity-rate-source '$(RATE_SOURCE)') \
+		$(if $(COST_SOURCE),--machine-cost-source '$(COST_SOURCE)') \
+		$(if $(UNITS_PER_USD),--units-per-usd $(UNITS_PER_USD)) \
+		$(if $(UNITS_PER_USD_SOURCE),--units-per-usd-source '$(UNITS_PER_USD_SOURCE)')
 
 plots:  ## Draw the charts from measured results.json files
 	python -m analysis.plots 'results/m6-32gb/*.json' --out-dir analysis
