@@ -31,10 +31,10 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S6 Bench + report + memory | #21 | Bench orchestration integration test | done, PR #83 |
 | S6 Bench + report + memory | #22 | Fake-runtime e2e in CI | done, PR #84 |
 | S6 Bench + report + memory | #23 | First real E4B INT4 result | done, PR #85 |
-| S7 Concurrency, power, cost | #24 | Concurrency ramp | todo |
-| S7 Concurrency, power, cost | #25 | Power sampler and sudo decision | todo |
-| S7 Concurrency, power, cost | #26 | Cost crossover with real inputs | todo |
-| S7 Concurrency, power, cost | #27 | Real concurrency run | todo |
+| S7 Concurrency, power, cost | #24 | Concurrency ramp | done, PR #88 |
+| S7 Concurrency, power, cost | #25 | Power sampler and sudo decision | done, PR #89 |
+| S7 Concurrency, power, cost | #26 | Cost crossover with real inputs | done, PR #90 |
+| S7 Concurrency, power, cost | #27 | Real concurrency run | done, PR #91 |
 | S8 Analysis + plots | #28 | when_local_wins verdict with golden files | todo |
 | S8 Analysis + plots | #29 | Plots with golden checks | todo |
 | S9 Full measured ladder | #30 | Full MLX ladder runs | todo |

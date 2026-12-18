@@ -58,6 +58,8 @@ class StubLlamaServer:
         timings: dict | None = None,
         cache_ignored: bool = False,
         props: bool = False,
+        delta_field: str = "content",
+        also_content: str | None = None,
     ) -> None:
         self.health_status = health_status
         self.tokens = tokens
@@ -72,6 +74,8 @@ class StubLlamaServer:
         self.timings = timings
         self.cache_ignored = cache_ignored
         self.props = props
+        self.delta_field = delta_field
+        self.also_content = also_content
         self.requests: list[tuple[str, dict | None]] = []
         self.active = 0
         self.peak_active = 0
@@ -176,7 +180,10 @@ class StubLlamaServer:
                     self._event({"choices": [{"delta": {"role": "assistant", "content": ""}}]})
                 for tok in stub.tokens:
                     self._sleep_per_token()
-                    self._event({"choices": [{"delta": {"content": tok}}]})
+                    delta = {stub.delta_field: tok}
+                    if stub.also_content is not None:
+                        delta["content"] = stub.also_content
+                    self._event({"choices": [{"delta": delta}]})
                 final: dict = {"choices": []}
                 if stub.send_usage:
                     final["usage"] = {"prompt_tokens": 7, "completion_tokens": 42}
