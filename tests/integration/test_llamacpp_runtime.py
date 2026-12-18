@@ -105,3 +105,12 @@ def test_server_url_precedence(monkeypatch):
 def test_load_runtime_builds_it():
     assert isinstance(load_runtime("llamacpp", server_url="http://x"), LlamaCppRuntime)
     assert isinstance(load_runtime("GGUF"), LlamaCppRuntime)
+
+
+def test_tokens_streamed_as_reasoning_content_are_counted(stub_llama_server):
+    # Real llama-server 1.1.1 streams a Gemma 4 generation as "reasoning_content" deltas; a
+    # reader that looks only at "content" sees zero tokens and the run has no measurement.
+    stub = stub_llama_server(delta_field="reasoning_content")
+    res = _loaded(stub).generate("Say hi", max_tokens=9)
+    assert len(res.per_token_ms) == 3 and all(t >= 0 for t in res.per_token_ms)
+    assert res.text == "Hello world"

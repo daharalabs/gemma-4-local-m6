@@ -236,7 +236,9 @@ class LlamaCppRuntime(Runtime):
                 if not choices:
                     continue
                 delta = choices[0].get("delta", {})
-                content = delta.get("content")
+                # llama-server streams a Gemma 4 generation as "reasoning_content" deltas, with
+                # "content" only after it; every streamed token is decode work, so count both.
+                content = delta.get("content") or delta.get("reasoning_content")
                 if content:
                     now = time.perf_counter()
                     per_token_ms.append((now - last) * 1000.0)

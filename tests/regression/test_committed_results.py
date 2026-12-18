@@ -77,3 +77,21 @@ def test_the_repeat_lands_within_the_first_files_own_stdev():
     first, second = (json.loads(p.read_text()) for p in (CANONICAL, REPEAT))
     for metric in ("tpot_ms", "tokens_per_sec"):
         assert within_stdev(first, second, metric), metric
+
+
+CONCURRENCY = DIR / "E4B-llamacpp-Q4_K_M-concurrency.json"
+
+
+def test_the_real_llamacpp_concurrency_ramp_is_committed_and_complete():
+    """#27: every level finished every request, the server really bypassed its prompt cache, and
+    no power or cost figure appears that nobody measured or sourced."""
+    data = json.loads(CONCURRENCY.read_text())
+    conc = data["derived"]["concurrency"]
+    assert conc["label"] == "MEASURE" and conc["parallel_slots"] == 8
+    assert [lv["concurrency"] for lv in conc["levels"]] == [1, 2, 4, 8]
+    for lv in conc["levels"]:
+        assert lv["completed"] == lv["concurrency"] and lv["errors"] == 0 and lv["short"] == 0
+    assert data["observed"]["server"]["cache_check"]["bypassed"] is True
+    assert data["observed"]["power"]["status"] == "off"
+    assert data["observed"]["power"]["avg_watts"] is None
+    assert "cost_crossover" not in data["derived"]  # no measured or sourced wattage exists
