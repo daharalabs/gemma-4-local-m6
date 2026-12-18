@@ -2,7 +2,7 @@ When does local win — TEST INPUT machine on mlx-lm TEST INPUT
 Conditions at the start: pressure level 1, swap in use 17.7 GB, load average 5.1; other jobs (VMs, evaluations) are not detected.
 
 Read first
-  - The run spilled (swap grew or memory pressure rose, see Memory): its speed figures may be depressed and are not a headline.
+  - The run spilled (swap grew or memory pressure rose, see Memory): its speed figures are not a headline.
 
 Latency
   Measured TTFT 150.0 ms, TPOT 50.0 ms, 20.0 tok/s single stream.
@@ -24,5 +24,5 @@ Cost
   --machine-cost, --currency and a source for each; there are no defaults.)
 
 Efficiency
-  Measured 20.0 tok/s against a 40.0 tok/s roofline ceiling (50% of the ceiling) [TEST INPUT weights only].
+  Measured 20.0 tok/s against a 40.0 tok/s derived ceiling (50.0% of the ceiling) [TEST INPUT weights only].
   The ceiling is derived from bandwidth, not an observation; the gap is not attributed to a cause.

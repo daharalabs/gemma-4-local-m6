@@ -27,7 +27,8 @@
     },
     {
       "metric": "max_concurrent_users",
-      "value": 8.0
+      "value": 8.0,
+      "label": "TEST INPUT"
     }
   ],
   "derived": {

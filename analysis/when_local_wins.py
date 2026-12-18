@@ -28,8 +28,11 @@ KNOWN_SCHEMAS = {"1.2", "1.3", "1.4", "1.5"}
 
 def _runs_by_metric(data: dict) -> dict[str, dict]:
     out = {}
-    for run in data.get("runs", []):
-        out[run["metric"]] = run
+    runs = data.get("runs")
+    for run in runs if isinstance(runs, list) else []:
+        metric = run.get("metric") if isinstance(run, dict) else None
+        if isinstance(metric, str):
+            out[metric] = run
     return out
 
 
@@ -52,16 +55,19 @@ def _num(value):
 def ceiling_position(measured, stdev, ceiling) -> str | None:
     """Where a measured rate sits against its DERIVED ceiling (FACTS §0 rule 2).
 
-    ``above``: faster than a "no faster than X" bound, so the bound's inputs do not describe the
-    run. ``within``: below it by less than one stdev (at the ceiling within noise). ``below``:
-    clearly below. ``None``: no usable ceiling or rate.
+    ``above``: faster than a "no faster than X" bound by more than one stdev, so the bound's inputs
+    do not describe the run. ``within``: within one stdev of it on either side (at the ceiling
+    within noise). ``below``: clearly below. ``None``: no usable ceiling or rate, or noise as large
+    as the rate.
     """
-    measured, ceiling = _num(measured), _num(ceiling)
+    measured, ceiling, spread = _num(measured), _num(ceiling), _num(stdev) or 0.0
     if not ceiling or ceiling <= 0 or measured is None:
         return None
-    if measured > ceiling:
+    if spread >= measured:  # the noise is as large as the rate: nothing to compare
+        return None
+    if measured - spread > ceiling:
         return "above"
-    return "within" if measured + (_num(stdev) or 0.0) >= ceiling else "below"
+    return "within" if measured + spread >= ceiling else "below"
 
 
 def reaches_ceiling(measured, stdev, ceiling) -> bool:
@@ -110,7 +116,7 @@ def caveats(data: dict) -> list[str]:
         if spilled is True:
             out.append(
                 "The run spilled (swap grew or memory pressure rose, see Memory): its speed "
-                "figures may be depressed and are not a headline."
+                "figures are not a headline."
             )
         elif spilled is not False:
             out.append("Whether the run spilled is unknown: the spill signal was not recorded.")
@@ -120,7 +126,7 @@ def caveats(data: dict) -> list[str]:
         else:
             if start > 1:
                 out.append(f"Memory pressure started above normal (level {start:.0f}).")
-            if peak > 1 and spilled is not True:
+            if peak > start and peak > 1 and spilled is not True:
                 out.append(f"Memory pressure reached level {peak:.0f} during the run.")
         if mem.get("rss_scope") == "client-only":
             out.append("The RSS is the benchmark client's, not the model's footprint.")
@@ -138,7 +144,8 @@ def caveats(data: dict) -> list[str]:
         if others is None or others != 0:
             out.append("Another llama-server may have been running (count not zero or unreadable).")
         level = _num(cond.get("pressure_level"))
-        if level is None or level != 1:
+        covered = _num(mem.get("pressure_start")) == level and level is not None
+        if (level is None or level != 1) and not covered:
             out.append("Memory pressure at the start was not normal, or was not readable.")
     server = _d(obs.get("server"))
     llama = str(_d(data.get("env")).get("runtime", "")).startswith("llama")
@@ -161,6 +168,8 @@ def caveats(data: dict) -> list[str]:
     cost = _d(_d(data.get("derived")).get("cost_crossover"))
     if cost and not str(cost.get("power_source", "")).startswith("measured"):
         out.append("The cost crossover uses an assumed power figure, not a measured one.")
+    elif cost and _d(obs.get("power")).get("status") != "measured":
+        out.append("The crossover says its power was measured, but observed.power says otherwise.")
     tps, stdev, ceiling = _tps_and_ceiling(data)
     position = ceiling_position(tps, stdev, ceiling)
     if position == "above":
@@ -177,9 +186,10 @@ def _memory_lines(data: dict) -> list[str]:
     if not mem:
         lines.append("  (no memory reading in this file)")
         return [*lines, ""]
-    rss = mem.get("peak_rss_gb")
-    metal = mem.get("metal_peak_gb")
-    spilled = {True: "yes", False: "no"}.get(mem.get("spilled"), "unknown")
+    rss = _num(mem.get("peak_rss_gb"))
+    metal = _num(mem.get("metal_peak_gb"))
+    spill = mem.get("spilled")
+    spilled = "yes" if spill is True else "no" if spill is False else "unknown"
     parts = [f"peak RSS {'-' if rss is None else f'{rss} GB'} ({mem.get('rss_scope')})"]
     if metal is not None:
         parts.append(f"Metal peak {metal} GB")
@@ -190,12 +200,13 @@ def _memory_lines(data: dict) -> list[str]:
         f"({_fmt(mem.get('swap_tolerance_gb'), '', ' GB')}, provisional) or memory pressure "
         "rose from normal; it is not 'RSS above RAM'."
     )
-    start, peak = mem.get("pressure_start"), mem.get("pressure_peak")
+    start, peak = _num(mem.get("pressure_start")), _num(mem.get("pressure_peak"))
     if start is None:
         lines.append("  Memory pressure was not readable, so only the swap signal applies.")
     else:
         note = "" if start == 1 else " (it started above normal, so a pressure rise cannot show)"
-        lines.append(f"  Pressure level {start} at the start, {peak} at the peak{note}.")
+        shown = "not readable" if peak is None else f"{peak:.0f}"
+        lines.append(f"  Pressure level {start:.0f} at the start, {shown} at the peak{note}.")
     if mem.get("rss_scope") == "client-only":
         lines.append(
             "  The RSS is the benchmark client's, not the model's footprint: the model lives "
@@ -204,6 +215,18 @@ def _memory_lines(data: dict) -> list[str]:
     if mem.get("sampler_error"):
         lines.append(f"  Sampling stopped early ({mem['sampler_error']}); readings are partial.")
     return [*lines, ""]
+
+
+def _failed_levels(ramp: dict) -> bool:
+    """Did any ramp level have failed, short or incomplete requests, or no p95?"""
+    levels = ramp.get("levels")
+    for level in levels if isinstance(levels, list) else []:
+        level = _d(level)
+        n, done = _num(level.get("concurrency")), _num(level.get("completed"))
+        if (n is None or done is None or done < n or level.get("errors") or level.get("short")
+                or level.get("p95_tpot_ms") is None):
+            return True
+    return False
 
 
 def _cost_lines(cost: dict) -> list[str]:
@@ -265,13 +288,15 @@ def _cost_lines(cost: dict) -> list[str]:
 
 
 def verdict(data: dict) -> str:
+    if not isinstance(data, dict):
+        raise ValueError("schema_version missing: the file is not a results.json object")
     version = data.get("schema_version")
-    if version not in KNOWN_SCHEMAS:
+    if not (isinstance(version, str) and version in KNOWN_SCHEMAS):
         raise ValueError(
             f"schema_version {version!r} is not one this reader knows {sorted(KNOWN_SCHEMAS)}; "
             "re-run the harness or update analysis/when_local_wins.py"
         )
-    env = data.get("env", {})
+    env = _d(data.get("env"))
     runs = _runs_by_metric(data)
     derived = _d(data.get("derived"))
     lines: list[str] = []
@@ -291,10 +316,10 @@ def verdict(data: dict) -> str:
         lines.append("")
 
     # Latency
-    ttft = runs.get("ttft_ms", {}).get("value")
-    tpot = runs.get("tpot_ms", {}).get("value")
-    tps = runs.get("tokens_per_sec", {}).get("value")
-    conc = runs.get("max_concurrent_users", {}).get("value")
+    ttft = _num(runs.get("ttft_ms", {}).get("value"))
+    tpot = _num(runs.get("tpot_ms", {}).get("value"))
+    tps = _num(runs.get("tokens_per_sec", {}).get("value"))
+    conc = _num(runs.get("max_concurrent_users", {}).get("value"))
     lines.append("Latency")
     if ttft is not None and tpot is not None:
         lines.append(
@@ -316,34 +341,38 @@ def verdict(data: dict) -> str:
         budget = ramp.get("budget_ms_per_token")
         users = int(conc)
         limited_by = ramp.get("limited_by")
-        if limited_by == "slots":  # nothing was measured above the server's slots
-            lines.append(
-                f"  Held at least {users} concurrent users under the {budget} ms/token budget; "
-                f"the ramp stopped at the"
-            )
-            lines.append(
-                f"  server's {ramp.get('parallel_slots')} slots, so nothing is measured above that."
-            )
-        elif limited_by == "levels":  # every requested level passed
-            lines.append(
-                f"  Held at least {users} concurrent users under the {budget} ms/token budget; "
-                f"the ramp only ran"
-            )
-            lines.append("  up to the requested levels, so nothing is measured above them.")
-        elif budget is None:
+        failed = _failed_levels(ramp)
+        under = f"under the {budget} ms/token budget" if budget is not None else None
+        if budget is None:
             lines.append(
                 f"  Held {users} concurrent users (the budget is not recorded in this file)."
             )
-        elif limited_by == "budget":  # the budget broke
+        elif limited_by == "slots":  # nothing was measured above the server's slots
+            slots = _num(ramp.get("parallel_slots"))
             lines.append(
-                f"  Held {users} concurrent users under the {budget} ms/token budget; above that,"
+                f"  Held at least {users} concurrent users {under}; the ramp stopped at the"
             )
+            lines.append(
+                f"  server's {'recorded' if slots is None else f'{slots:.0f}'} slots, so nothing "
+                "is measured above that."
+            )
+        elif limited_by == "levels":  # every requested level passed
+            lines.append(f"  Held at least {users} concurrent users {under}; the ramp only ran")
+            lines.append("  up to the requested levels, so nothing is measured above them.")
+        elif limited_by == "budget" and users > 0 and not failed:  # the budget broke
+            lines.append(f"  Held {users} concurrent users {under}; above that,")
             lines.append("  batched API serving is where throughput wins.")
-        else:  # no limit recorded (an older file) or one this reader does not know: no claim
+        elif limited_by == "budget" and failed:
             lines.append(
-                f"  Held {users} concurrent users under the {budget} ms/token budget (what "
-                "limited the ramp is not recorded)."
+                f"  Held {users} concurrent users {under}; the next level had failed or short "
+                "requests,"
             )
+            lines.append("  so no claim is made about what is above.")
+        elif users == 0:
+            lines.append(f"  No tested level held the {budget} ms/token budget.")
+        else:  # no limit recorded (an older file) or one this reader does not know: no claim
+            lines.append(f"  Held {users} concurrent users {under} (what limited the ramp is not "
+                         "recorded).")
     lines.append("")
 
     lines.extend(_memory_lines(data))
@@ -371,14 +400,14 @@ def verdict(data: dict) -> str:
     # The roofline gap, stated honestly: a ceiling is derived, never an observation.
     rl = _d(derived.get("roofline"))
     ceiling = _num(rl.get("tokens_per_sec_ceiling"))
-    if tps is not None and ceiling:  # a missing or zero ceiling has nothing to compare against
+    position = ceiling_position(tps, runs.get("tokens_per_sec", {}).get("stdev"), ceiling)
+    if position:
         lines.append("Efficiency")
         basis = rl.get("basis", "")
-        position = ceiling_position(tps, runs.get("tokens_per_sec", {}).get("stdev"), ceiling)
         if position == "above":
             lines.append(
                 f"  Measured {tps:.1f} tok/s is above the {ceiling:.1f} tok/s derived ceiling "
-                f"[{basis}]."
+                f"by more than its stdev [{basis}]."
             )
             lines.append(
                 "  The ceiling's inputs do not describe this run, and the cause is not "
@@ -391,8 +420,8 @@ def verdict(data: dict) -> str:
             )
         else:
             lines.append(
-                f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s roofline ceiling "
-                f"({100.0 * tps / ceiling:.0f}% of the ceiling) [{basis}]."
+                f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s derived ceiling "
+                f"({100.0 * tps / ceiling:.1f}% of the ceiling) [{basis}]."
             )
             lines.append(
                 "  The ceiling is derived from bandwidth, not an observation; the gap is not "

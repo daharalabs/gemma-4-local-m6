@@ -36,5 +36,5 @@ Cost
   energy per token pairs average power over the whole timed window (prefill included) with the median decode rate; where the two rates differ, the electricity cost per token is understated.
 
 Efficiency
-  Measured 30.0 tok/s against a 60.0 tok/s roofline ceiling (50% of the ceiling) [TEST INPUT weights only].
+  Measured 30.0 tok/s against a 60.0 tok/s derived ceiling (50.0% of the ceiling) [TEST INPUT weights only].
   The ceiling is derived from bandwidth, not an observation; the gap is not attributed to a cause.

@@ -5,7 +5,7 @@
     "chip": "TEST INPUT machine",
     "runtime": "mlx-lm",
     "runtime_version": "TEST INPUT",
-    "power_source": "measured (powermetrics)"
+    "power_source": "powermetrics"
   },
   "runs": [
     {

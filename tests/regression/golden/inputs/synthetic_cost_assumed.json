@@ -4,8 +4,7 @@
   "env": {
     "chip": "TEST INPUT machine",
     "runtime": "mlx-lm",
-    "runtime_version": "TEST INPUT",
-    "power_source": "assumed via --power-watts (not measured)"
+    "runtime_version": "TEST INPUT"
   },
   "runs": [
     {

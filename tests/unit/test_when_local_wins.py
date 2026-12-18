@@ -42,7 +42,7 @@ def test_a_normal_file_has_the_five_sections_as_header_lines_and_no_banner():
     for section in ("Latency", "Privacy", "Cost", "Memory", "Efficiency"):
         assert section in lines
     assert not text.startswith("SYNTHETIC")
-    assert "(50% of the ceiling" in text
+    assert "(50.0% of the ceiling" in text
 
 
 def test_a_fake_runtime_file_is_flagged_as_synthetic_first():
@@ -361,7 +361,7 @@ def test_a_rate_just_below_the_ceiling_is_at_it_within_noise_and_claims_no_input
 def test_a_clearly_slower_run_never_has_its_gap_attributed_to_a_cause():
     for d in (_data(), _set_spilled(_data())):
         text = verdict(d)
-        assert "(50% of the ceiling)" in text and "not attributed to a cause" in text
+        assert "(50.0% of the ceiling)" in text and "not attributed to a cause" in text
         assert "real overhead" not in text
 
 
@@ -395,6 +395,7 @@ def test_every_crossover_says_the_power_is_on_die():
 def test_assumed_power_is_a_caveat_and_measured_power_is_not():
     assumed = _with_crossover(power_source="assumed via --power-watts (not measured)")
     measured = _with_crossover(power_source="measured (powermetrics)")
+    measured["observed"]["power"] = {"status": "measured", "avg_watts": 20.0}
     assert any("assumed" in c for c in _read_first(assumed))
     assert "Read first" not in verdict(measured).splitlines()
 
@@ -441,9 +442,17 @@ def test_one_unreadable_pressure_value_is_enough_for_a_caveat(start, peak):
     assert any("not readable" in c for c in _read_first(d))
 
 
-def test_a_rate_exactly_at_the_ceiling_is_within_and_above_by_a_hair_is_above():
-    assert reaches_ceiling(42.5, 0, 42.5) is True
-    assert reaches_ceiling(42.4999, 0, 42.5) is False
+@pytest.mark.parametrize("measured, stdev, ceiling, where", [
+    (42.5, 0, 42.5, "within"), (42.6, 0, 42.5, "above"), (42.4999, 0, 42.5, "below"),
+    (42.58, 0.30, 42.5, "within"), (43.0, 0.30, 42.5, "above"), (42.3, 0.30, 42.5, "within"),
+    (42.0, 0.30, 42.5, "below"), (5.0, 40.0, 40.0, None), (10.0, 0.1, -1, None),
+    (10.0, 0.1, 0, None), (-5.0, 0.1, 10.0, None), (None, 0.1, 10.0, None),
+    (float("nan"), 0.1, 10.0, None), (10.0, 0.1, float("inf"), None),
+])
+def test_where_a_rate_sits_against_its_ceiling(measured, stdev, ceiling, where):
+    from analysis.when_local_wins import ceiling_position
+
+    assert ceiling_position(measured, stdev, ceiling) == where
 
 
 def test_a_llama_cpp_file_with_no_server_block_has_an_unproven_cache_bypass():
@@ -468,11 +477,124 @@ def test_an_unknown_limited_by_makes_no_api_claim():
     lambda d: d["derived"].update(concurrency=[1], cost_crossover="x"),
     lambda d: d["derived"].update(concurrency={"levels": "x", "limited_by": "levels"}),
     lambda d: d["derived"].update(concurrency={"levels": [None, {"completed": "x"}]}),
-    lambda d: d["runs"][2].update(stdev="x"),
-    lambda d: d["runs"][2].update(value=float("nan")),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "tokens_per_sec").update(stdev="x"),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "ttft_ms").update(value=float("nan")),
 ])
 def test_a_hand_edited_file_with_wrong_typed_blocks_gives_text_not_a_traceback(mangle):
     d = _data()
     d["runs"].append({"metric": "max_concurrent_users", "value": 3})
     mangle(d)
     assert "When does local win" in verdict(d)
+
+
+def test_the_real_shaped_margin_smaller_than_the_stdev_is_within_noise_not_an_inputs_claim():
+    d = _data()
+    _set_tps(d, 42.58, 0.30)
+    d["derived"]["roofline"]["tokens_per_sec_ceiling"] = 42.5
+    text = verdict(d)
+    assert "within its stdev" in text and "inputs do not describe" not in text
+
+
+def test_a_negative_ceiling_or_a_noisy_rate_prints_no_efficiency_section():
+    for tps, sd, ceiling in ((10.0, 0.1, -1.0), (5.0, 40.0, 40.0), (-5.0, 0.1, 40.0)):
+        d = _data()
+        _set_tps(d, tps, sd)
+        d["derived"]["roofline"]["tokens_per_sec_ceiling"] = ceiling
+        assert "Efficiency" not in verdict(d).splitlines()
+
+
+@pytest.mark.parametrize("limited_by", ["levels", "slots"])
+def test_a_lower_bound_ramp_with_no_budget_says_so_instead_of_none(limited_by):
+    d = _with_ramp(limited_by)
+    del d["derived"]["concurrency"]["budget_ms_per_token"]
+    d["derived"]["concurrency"]["parallel_slots"] = None
+    text = verdict(d)
+    assert "None" not in text and "budget is not recorded" in text
+
+
+def test_a_slots_ramp_with_unrecorded_slots_prints_no_none():
+    d = _with_ramp("slots")
+    d["derived"]["concurrency"]["parallel_slots"] = None
+    assert "None" not in verdict(d)
+
+
+def test_a_ramp_that_broke_on_failed_requests_makes_no_api_claim():
+    d = _with_ramp("budget", maximum=2)
+    d["derived"]["concurrency"]["levels"] = [
+        {"concurrency": 2, "completed": 2, "errors": 0, "short": 0, "p95_tpot_ms": 30.0},
+        {"concurrency": 4, "completed": 2, "errors": 2, "short": 0, "p95_tpot_ms": None},
+    ]
+    text = verdict(d)
+    assert "where throughput wins" not in text and "the next level had failed" in text
+
+
+def test_a_ramp_with_no_level_inside_the_budget_says_so():
+    d = _with_ramp("budget", maximum=0)
+    text = verdict(d)
+    assert "No tested level held the 50.0 ms/token budget" in text
+    assert "where throughput wins" not in text
+
+
+def test_pressure_that_started_high_and_stayed_is_said_once():
+    d = _data()
+    d["observed"]["memory"].update(pressure_start=2, pressure_peak=2)
+    d["observed"]["conditions"]["pressure_level"] = 2
+    block = _read_first(d)
+    assert len([c for c in block if "ressure" in c]) == 1
+
+
+def test_a_crossover_that_says_measured_needs_a_measured_power_block():
+    d = _with_crossover(power_source="measured (powermetrics)")
+    assert any("observed.power" in c for c in _read_first(d))
+    d["observed"]["power"] = {"status": "off"}
+    assert any("observed.power" in c for c in _read_first(d))
+    d["observed"]["power"] = {"status": "measured"}
+    assert not any("observed.power" in c for c in _read_first(d))
+
+
+def test_a_level_with_no_completed_count_is_a_caveat():
+    d = _with_ramp("budget")
+    d["derived"]["concurrency"]["levels"] = [{"concurrency": 4}]
+    assert any("not clean" in c for c in _read_first(d))
+
+
+@pytest.mark.parametrize("level", [2, 3])
+def test_every_non_normal_start_level_is_a_caveat(level):
+    d = _data()
+    d["observed"]["conditions"]["pressure_level"] = level
+    assert any("not normal" in c for c in _read_first(d))
+
+
+@pytest.mark.parametrize("mangle", [
+    lambda d: d.update(env=None), lambda d: d.update(env="x"), lambda d: d.update(runs=None),
+    lambda d: d.update(runs=[1, None, {"value": 1}, {"metric": ["x"]}]),
+    lambda d: d.update(schema_version=[]), lambda d: d.update(schema_version={}),
+    lambda d: d["observed"]["memory"].update(spilled=[]),
+    lambda d: d["observed"]["memory"].update(spilled=1, pressure_start="1"),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "ttft_ms").update(value="20"),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "tpot_ms").update(value=[1]),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "tokens_per_sec").update(value="50"),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "tokens_per_sec").update(value=-5),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "tokens_per_sec").update(
+        value=float("nan")),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "max_concurrent_users").update(
+        value=float("inf")),
+    lambda d: next(r for r in d["runs"] if r["metric"] == "max_concurrent_users").update(value="x"),
+])
+def test_wrong_typed_runs_env_and_schema_give_text_or_a_message_not_a_traceback(mangle):
+    d = _data()
+    d["runs"].append({"metric": "max_concurrent_users", "value": 3})
+    mangle(d)
+    try:
+        text = verdict(d)
+    except ValueError as exc:  # only the schema message is allowed
+        assert "schema_version" in str(exc)
+    else:
+        assert "When does local win" in text
+
+
+def test_a_top_level_json_that_is_not_an_object_is_refused_with_a_message(tmp_path, capsys):
+    path = tmp_path / "list.json"
+    path.write_text("[1, 2]")
+    assert main(["--results", str(path)]) == 2
+    assert "schema_version" in capsys.readouterr().err

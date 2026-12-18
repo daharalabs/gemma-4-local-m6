@@ -27,5 +27,5 @@ Cost
   --machine-cost, --currency and a source for each; there are no defaults.)
 
 Efficiency
-  Measured 33.0 tok/s is above the 32.5 tok/s derived ceiling [TEST INPUT weights only].
+  Measured 33.0 tok/s is above the 32.5 tok/s derived ceiling by more than its stdev [TEST INPUT weights only].
   The ceiling's inputs do not describe this run, and the cause is not established.
