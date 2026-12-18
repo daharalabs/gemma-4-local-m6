@@ -1,0 +1,124 @@
+{
+  "_fixture": "TEST INPUT: hand-written fixture for golden tests, not a measurement",
+  "schema_version": "1.5",
+  "env": {
+    "chip": "TEST INPUT machine",
+    "runtime": "mlx-lm",
+    "runtime_version": "TEST INPUT"
+  },
+  "runs": [
+    {
+      "metric": "ttft_ms",
+      "value": 100.0,
+      "stdev": 1.0,
+      "label": "TEST INPUT"
+    },
+    {
+      "metric": "tpot_ms",
+      "value": 33.0,
+      "stdev": 0.5,
+      "label": "TEST INPUT"
+    },
+    {
+      "metric": "tokens_per_sec",
+      "value": 30.0,
+      "stdev": 0.2,
+      "label": "TEST INPUT"
+    }
+  ],
+  "derived": {
+    "roofline": {
+      "tokens_per_sec_ceiling": 60.0,
+      "basis": "TEST INPUT weights only"
+    },
+    "cost_crossover": {
+      "inputs": {
+        "tokens_per_sec": 30.0,
+        "power_watts": 20.0,
+        "electricity_rate_per_kwh": 0.1,
+        "machine_cost_usd": 20.0,
+        "provenance": {
+          "machine_cost": 1000.0,
+          "electricity_rate": 5.0,
+          "currency": "XTS",
+          "machine_cost_source": "TEST INPUT price",
+          "electricity_rate_source": "TEST INPUT rate",
+          "power_source": "assumed via --power-watts (not measured)",
+          "units_per_usd": 50.0,
+          "units_per_usd_source": "TEST INPUT exchange rate"
+        }
+      },
+      "local_usd_per_1m_output_tokens": 0.0185,
+      "vs_api": [
+        {
+          "api_name": "Gemini 2.5 Flash-Lite (Google)",
+          "api_output_usd_per_1m": 0.4,
+          "api_citation": "FACTS \u00a77 [C19]",
+          "api_note": "Retirement on 2026-10-16 was reported 2026-07-24; unconfirmed on 2026-12-14.",
+          "read_date": "2026-12-14",
+          "local_usd_per_1m": 0.0185,
+          "breakeven_output_tokens": 52427184,
+          "label": "DERIVED (power assumed, not measured; price and rate user-supplied; API prices published, dated)"
+        },
+        {
+          "api_name": "Gemini 3.1 Flash-Lite (Google)",
+          "api_output_usd_per_1m": 1.5,
+          "api_citation": "FACTS \u00a77 [C19]",
+          "api_note": "",
+          "read_date": "2026-12-14",
+          "local_usd_per_1m": 0.0185,
+          "breakeven_output_tokens": 13500000,
+          "label": "DERIVED (power assumed, not measured; price and rate user-supplied; API prices published, dated)"
+        },
+        {
+          "api_name": "Gemma 3 12B (DeepInfra)",
+          "api_output_usd_per_1m": 0.15,
+          "api_citation": "FACTS \u00a77 [C20]",
+          "api_note": "",
+          "read_date": "2026-12-14",
+          "local_usd_per_1m": 0.0185,
+          "breakeven_output_tokens": 152112676,
+          "label": "DERIVED (power assumed, not measured; price and rate user-supplied; API prices published, dated)"
+        },
+        {
+          "api_name": "Gemma 3 27B (DeepInfra)",
+          "api_output_usd_per_1m": 0.16,
+          "api_citation": "FACTS \u00a77 [C20]",
+          "api_note": "",
+          "read_date": "2026-12-14",
+          "local_usd_per_1m": 0.0185,
+          "breakeven_output_tokens": 141361257,
+          "label": "DERIVED (power assumed, not measured; price and rate user-supplied; API prices published, dated)"
+        }
+      ],
+      "notes": [
+        "payback volume: output tokens at which buying the machine beats paying the API; it ignores resale value, lifetime, idle draw and other use of the machine.",
+        "decode only: the comparison uses output-token prices, so input and prefill costs are excluded on both sides.",
+        "energy per token pairs average power over the whole timed window (prefill included) with the median decode rate; where the two rates differ, the electricity cost per token is understated."
+      ],
+      "power_source": "assumed via --power-watts (not measured)"
+    }
+  },
+  "observed": {
+    "label": "TEST INPUT",
+    "memory": {
+      "peak_rss_gb": 4.0,
+      "rss_scope": "process-tree",
+      "metal_peak_gb": 5.0,
+      "swap_increase_gb": 0.0,
+      "swap_tolerance_gb": 0.1,
+      "spilled": false,
+      "pressure_start": 1,
+      "pressure_peak": 1,
+      "sampler_error": null
+    },
+    "conditions": {
+      "ac_power": true,
+      "low_power_mode": false,
+      "pressure_level": 1,
+      "swap_used_gb": 1.5,
+      "load_average_1m": 0.8,
+      "other_llama_servers": 0
+    }
+  }
+}

@@ -1,0 +1,36 @@
+When does local win — TEST INPUT machine on mlx-lm TEST INPUT
+Conditions at the start: pressure level 1, swap in use 1.5 GB, load average 0.8; other jobs (VMs, evaluations) are not detected.
+
+Latency
+  Measured TTFT 100.0 ms, TPOT 33.0 ms, 30.0 tok/s single stream.
+  On a short single-stream request there is no network round trip, so this is
+  the whole latency. An API adds its round trip on top of its own decode time.
+
+Memory
+  Observed: peak RSS 4.0 GB (process-tree), Metal peak 5.0 GB, swap increase 0.0 GB; spilled: no.
+  Spill means swap grew past a recorded tolerance (0.1 GB, provisional) or memory pressure rose from normal; it is not 'RSS above RAM'.
+  Pressure level 1 at the start, 1 at the peak.
+
+Privacy
+  The prompt and the output never left the machine. That is an advantage of the
+  local path; we state it rather than convert it to a price.
+
+Cost
+  Local marginal cost: $0.0185 per 1M output tokens (measured (powermetrics)).
+  Power here is on-die CPU+GPU+ANE power, not wall power: it leaves out the display, SSD and
+  charger loss, so the electricity cost is understated.
+  Machine: 1,000 XTS (TEST INPUT price).
+  Electricity: 5.0 XTS/kWh (TEST INPUT rate).
+  Exchange: 50.0 XTS per USD (TEST INPUT exchange rate).
+  vs Gemini 2.5 Flash-Lite (Google) ($0.4/1M, read 2026-12-14): local wins above 52,427,184 output tokens (payback volume).
+      note: Retirement on 2026-10-16 was reported 2026-07-24; unconfirmed on 2026-12-14.
+  vs Gemini 3.1 Flash-Lite (Google) ($1.5/1M, read 2026-12-14): local wins above 13,500,000 output tokens (payback volume).
+  vs Gemma 3 12B (DeepInfra) ($0.15/1M, read 2026-12-14): local wins above 152,112,676 output tokens (payback volume).
+  vs Gemma 3 27B (DeepInfra) ($0.16/1M, read 2026-12-14): local wins above 141,361,257 output tokens (payback volume).
+  payback volume: output tokens at which buying the machine beats paying the API; it ignores resale value, lifetime, idle draw and other use of the machine.
+  decode only: the comparison uses output-token prices, so input and prefill costs are excluded on both sides.
+  energy per token pairs average power over the whole timed window (prefill included) with the median decode rate; where the two rates differ, the electricity cost per token is understated.
+
+Efficiency
+  Measured 30.0 tok/s against a 60.0 tok/s derived ceiling (50.0% of the ceiling) [TEST INPUT weights only].
+  The ceiling is derived from bandwidth, not an observation; the gap is not attributed to a cause.

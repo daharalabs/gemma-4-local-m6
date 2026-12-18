@@ -101,3 +101,21 @@ def test_the_real_llamacpp_concurrency_ramp_is_committed_and_complete():
     assert data["observed"]["power"]["avg_watts"] is None
     assert "watt" not in (data["env"]["power_source"] or "").lower()
     assert "cost_crossover" not in data["derived"]  # no measured or sourced wattage exists
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_the_verdict_runs_on_every_committed_result_and_leads_with_its_limits(path):
+    """Structural only, so it still holds when S9 replaces the files: no crash; a spilled file
+    leads with its caveat; a dollar figure appears only where the file has a crossover, and then
+    the on-die power line is with it."""
+    from analysis.when_local_wins import verdict
+
+    data = json.loads(path.read_text())
+    text = verdict(data)
+    if data["observed"]["memory"].get("spilled") is not False:
+        assert "Read first" in text.splitlines()
+        assert text.index("Read first") < text.index("Latency")
+    if "cost_crossover" in data["derived"]:
+        assert "on-die CPU+GPU+ANE power" in text
+    else:
+        assert "$" not in text
