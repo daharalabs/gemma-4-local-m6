@@ -43,21 +43,29 @@
       {
         "api_name": "Gemini 2.5 Flash-Lite (Google)",
         "api_output_usd_per_1m": 0.4,
+        "read_date": "2026-12-14",
+        "api_note": "Retirement on 2026-10-16 was reported 2026-07-24; unconfirmed on 2026-12-14.",
         "breakeven_output_tokens": 52427184.0
       },
       {
         "api_name": "Gemini 3.1 Flash-Lite (Google)",
         "api_output_usd_per_1m": 1.5,
+        "read_date": "2026-12-14",
+        "api_note": null,
         "breakeven_output_tokens": 13500000.0
       },
       {
         "api_name": "Gemma 3 12B (DeepInfra)",
         "api_output_usd_per_1m": 0.15,
+        "read_date": "2026-12-14",
+        "api_note": null,
         "breakeven_output_tokens": 152112676.0
       },
       {
         "api_name": "Gemma 3 27B (DeepInfra)",
         "api_output_usd_per_1m": 0.16,
+        "read_date": "2026-12-14",
+        "api_note": null,
         "breakeven_output_tokens": 141361257.0
       }
     ]

@@ -121,6 +121,11 @@ def _common(d: dict) -> dict:
     }
 
 
+def _esc(text) -> str:
+    """Matplotlib treats $...$ as math text; a file stem or model name must print as written."""
+    return str(text).replace("$", r"\$")
+
+
 def _pos(value):
     """A finite number above zero, else None (a negative or zero value in a file is not drawn)."""
     number = _num(value)
@@ -141,7 +146,7 @@ def tpot_series(data: list[dict]) -> list[dict]:
     rows = []
     for d in data:
         run = _run(d, "tpot_ms")
-        value = _num((run or {}).get("value"))
+        value = _pos((run or {}).get("value"))
         if value is None:
             continue
         row = _common(d)
@@ -159,7 +164,7 @@ def tps_ceiling_series(data: list[dict]) -> list[dict]:
     rows = []
     for d in data:
         run = _run(d, "tokens_per_sec")
-        measured = _num((run or {}).get("value"))
+        measured = _pos((run or {}).get("value"))
         ceiling = _pos(_d(_d(d.get("derived")).get("roofline")).get("tokens_per_sec_ceiling"))
         if measured is None or not ceiling:
             continue  # no ceiling to draw: skip this file rather than plot a None
@@ -185,25 +190,28 @@ def concurrency_series(data: list[dict]) -> list[dict]:
         levels = []
         for level in ramp.get("levels") if isinstance(ramp.get("levels"), list) else []:
             level = _d(level)
-            users = _num(level.get("concurrency"))
-            if users is None:
+            users = _pos(level.get("concurrency"))
+            if users is None or users != int(users):
                 continue
             levels.append({
                 "users": int(users),
-                "p95_tpot_ms": _num(level.get("p95_tpot_ms")),
-                "aggregate_tokens_per_sec": _num(level.get("aggregate_tokens_per_sec")),
+                "p95_tpot_ms": _nonneg(level.get("p95_tpot_ms")),
+                "aggregate_tokens_per_sec": _nonneg(level.get("aggregate_tokens_per_sec")),
                 "within_budget": level.get("within_budget"),
                 "completed": _num(level.get("completed")),
-                "errors": _num(level.get("errors")) or 0,
-                "short": _num(level.get("short")) or 0,
+                "errors": _nonneg(level.get("errors")) or 0,
+                "short": _nonneg(level.get("short")) or 0,
             })
+        # one level per user count (the first one in the file), in ascending order
+        levels = sorted({lv["users"]: lv for lv in reversed(levels)}.values(),
+                        key=lambda lv: lv["users"])
         if not levels:
             continue
         row = _common(d)
         rows.append({
             **row,
             "label": f"{row['runtime']} / {row['file']}",
-            "budget_ms": _num(ramp.get("budget_ms_per_token")),
+            "budget_ms": _pos(ramp.get("budget_ms_per_token")),
             "limited_by": ramp.get("limited_by"),
             "levels": levels,
         })
@@ -234,6 +242,8 @@ def cost_series(data: list[dict]) -> dict | None:
             rows.append({
                 "api_name": row["api_name"],
                 "api_output_usd_per_1m": price,
+                "read_date": row.get("read_date"),
+                "api_note": row.get("api_note") or None,
                 "breakeven_output_tokens": _pos(row.get("breakeven_output_tokens")),
             })
         return {
@@ -260,7 +270,7 @@ def _marks(row: dict) -> str:
 
 
 def _bar_label(row: dict) -> str:
-    return f"{row['rung']}\n{row['runtime']}, {row['file']}{_marks(row)}"
+    return _esc(f"{row['rung']}\n{row['runtime']}, {row['file']}{_marks(row)}")
 
 
 def _hatch(bars, rows: list[dict]) -> None:
@@ -365,7 +375,7 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
     for row in cost["vs_api"]:
         api_per_token = row["api_output_usd_per_1m"] / 1_000_000
         ax.plot([x / 1e6 for x in xs], [n * api_per_token for n in xs], lw=1.2,
-                label=row["api_name"])
+                label=_esc(row["api_name"]))
         if row["breakeven_output_tokens"]:
             ax.axvline(row["breakeven_output_tokens"] / 1e6, color="#999999", ls=":", lw=0.8)
     ax.set_xlabel("output tokens (millions)")
@@ -373,14 +383,20 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
     note = f"power: {cost['power_source']}; source file: {cost['file'] or '?'}"
     if cost["synthetic"]:
         note = "SYNTHETIC (fake runtime or test input); " + note
-    ax.set_title(
-        f"Cost crossover: local vs API (dotted = break-even)\n{note}\n"
-        "power is on-die CPU+GPU+ANE, not wall power: the electricity cost is understated"
-        + _caution([cost], hatched=False),
-        fontsize=9,
-    )
+    dates = sorted({r["read_date"] for r in cost["vs_api"] if r["read_date"]})
+    notes = [f"{r['api_name']}: {r['api_note']}" for r in cost["vs_api"] if r["api_note"]]
+    head = "\n".join(textwrap.fill(line, width=80) for line in (
+        "Cost crossover: local vs API (dotted = break-even)", note,
+        "power is on-die CPU+GPU+ANE, not wall power: the electricity cost is understated",
+    ))
+    ax.set_title(_esc(head + _caution([cost], hatched=False)), fontsize=9)
+    foot = ("API prices read " + (", ".join(dates) if dates else "on an unrecorded date")
+            + "; machine price and electricity rate are user-supplied; the crossover is DERIVED.")
+    foot = "\n".join([foot, *notes])
+    fig.text(0.01, 0.005, _esc(textwrap.fill(foot, width=110)), fontsize=6.5, va="bottom")
+    fig.subplots_adjust(bottom=0.22)
     ax.legend(fontsize=8)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
     return out_path
@@ -394,7 +410,7 @@ def plot_concurrency(data: list[dict], out_path: str) -> str | None:
     budgets: set[float] = set()
     for row in rows:
         users = [lv["users"] for lv in row["levels"]]
-        name = row["label"] + _marks(row).replace("\n", " ")
+        name = _esc(row["label"] + _marks(row).replace("\n", " "))
         top.plot(users, [lv["aggregate_tokens_per_sec"] for lv in row["levels"]], marker="o",
                  label=name)
         points = [(lv["users"], lv["p95_tpot_ms"]) for lv in row["levels"]
@@ -403,12 +419,19 @@ def plot_concurrency(data: list[dict], out_path: str) -> str | None:
             bottom.plot(*zip(*points, strict=True), marker="o", label=name)
         for lv in row["levels"]:
             if lv["errors"] or lv["short"] or lv["p95_tpot_ms"] is None:
-                top.annotate("failed or short", (lv["users"], lv["aggregate_tokens_per_sec"] or 0),
-                             fontsize=7, color="#C44E52")
+                for axis in (top, bottom):  # the level is on the axis even with no data point
+                    axis.axvline(lv["users"], color="#C44E52", alpha=0.35, lw=6)
+                top.annotate(  # in axes coordinates: visible even with no data point
+                    "failed or short", (lv["users"], 0.95), xycoords=("data", "axes fraction"),
+                    xytext=(-6, 0), textcoords="offset points", ha="right", va="top",
+                    fontsize=7, color="#C44E52",
+                )
         if row["budget_ms"]:
             budgets.add(row["budget_ms"])
     for budget in sorted(budgets):
         bottom.axhline(budget, color="#C44E52", ls="--", lw=1, label=f"budget {budget:g} ms")
+    all_users = sorted({lv["users"] for r in rows for lv in r["levels"]})
+    bottom.set_xticks(all_users)
     top.set_ylabel("aggregate tokens / sec")
     bottom.set_ylabel("p95 ms / token (pooled gaps)")
     bottom.set_xlabel("concurrent users")
@@ -419,8 +442,9 @@ def plot_concurrency(data: list[dict], out_path: str) -> str | None:
             f"the budget never broke for {', '.join(bounded)}: the user count is at least "
             "the largest level run", width=60)
     top.set_title(title + _caution(rows, hatched=False), fontsize=10)
-    top.legend(fontsize=7)
-    bottom.legend(fontsize=7)
+    for axis in (top, bottom):
+        if axis.get_legend_handles_labels()[0]:
+            axis.legend(fontsize=7)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)

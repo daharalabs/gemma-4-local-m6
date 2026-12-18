@@ -60,7 +60,7 @@ historical comparison.
   reported `cache_n` 0 (`observed.server.cache_check` in the concurrency file). Re-check it if the llama.cpp build changes.
 - **S8 (verdict and plots), read before S9.**
   - **Goldens are fixtures, not results.** `tests/regression/golden/inputs/{spilled_mlx,concurrency_levels,synthetic_cost_assumed,
-    synthetic_cost_measured}.json` are hand-written (`env.chip` "TEST INPUT machine", labels "TEST INPUT"); `verdict_<name>.txt` and
+    synthetic_cost_measured,unknown_failed_ramp}.json` are hand-written (`env.chip` "TEST INPUT machine", labels "TEST INPUT"); `verdict_<name>.txt` and
     `series_<name>.json` are generated from them (`write_goldens()` in `test_verdict_golden.py` and `test_plot_series_golden.py`;
     read the diff). S9 replacing the three committed results cannot break them; only the structural tests
     (`test_committed_results.py`) look at the committed files and must keep passing.
@@ -81,7 +81,7 @@ historical comparison.
     spilled or its spill is unknown and labelled with runtime, file and slots; the cost and concurrency charts carry the same
     "not a headline" caution, and the cost chart says the power is on-die, not wall power. A file with an unknown schema or unreadable
     JSON is skipped with a message and the rest still plot. A fourth chart, `concurrency.png`, shows aggregate tok/s and pooled p95
-    against the budget (a lower-bound ramp is titled "at least the largest level run"; a failed level is marked).
+    against the budget (a lower-bound ramp is titled "at least the largest level run"; a failed level is a red band in both panels, even with no data point). The cost chart prints the API read dates and notes (the Flash-Lite retirement note travels with its price) and says machine price and electricity rate are user-supplied.
     `make plots` (output in the git-ignored `analysis/`) over the three committed files draws three bars, one per file: the original
     int4 run, its repeat and the llama.cpp Q4_K_M ramp file, all `spilled: true`; do not quote them as a headline.
   - **Not done in S8, left standing:** the real-data cost verdict needs a measured (`--power sudo` through the `!` prefix) or user-stated

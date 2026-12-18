@@ -398,3 +398,92 @@ def test_the_plot_functions_survive_a_hand_edited_file_too(tmp_path):
     for fn in (plots.plot_tpot_by_quant, plots.plot_tps_vs_ceiling, plots.plot_cost_crossover,
                plots.plot_concurrency):
         assert fn(loaded, str(tmp_path / "x.png")) is None
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "regression" / "golden" / "inputs"
+
+
+def test_a_failed_level_with_no_data_is_still_on_the_axis_and_marked(tmp_path, monkeypatch):
+    figures = _figures(monkeypatch)
+    plots.plot_concurrency(
+        plots._load([str(FIXTURES / "unknown_failed_ramp.json")]), str(tmp_path / "f.png")
+    )
+    top, bottom = figures[0].axes
+    assert top.get_xlim()[0] <= 4 <= top.get_xlim()[1]  # the 4-user level has no data point
+    assert 4 in [int(t) for t in bottom.get_xticks()]
+    assert any(t.get_text() == "failed or short" for t in top.texts)
+    assert [int(t) for t in bottom.get_xticks()] == [1, 2, 4]
+    for axis in (top, bottom):  # a band at the failed level, in both panels
+        assert any(list(line.get_xdata()) == [4, 4] for line in axis.lines)
+
+
+def test_the_cost_chart_prints_the_api_read_dates_and_notes_and_says_what_is_user_supplied(
+    tmp_path, monkeypatch
+):
+    figures = _figures(monkeypatch)
+    plots.plot_cost_crossover(
+        plots._load([str(FIXTURES / "synthetic_cost_assumed.json")]), str(tmp_path / "c.png")
+    )
+    text = " ".join(t.get_text() for t in figures[0].texts)
+    assert "API prices read 2026-12-14" in text and "user-supplied" in text
+    assert "unconfirmed" in text  # the Flash-Lite retirement note travels with its price
+    assert all(len(line) <= 90 for line in figures[0].axes[0].get_title().splitlines())
+
+
+def test_the_cost_series_carries_each_rows_read_date_and_note():
+    rows = plots.cost_series(plots._load([str(FIXTURES / "synthetic_cost_assumed.json")]))["vs_api"]
+    assert all(r["read_date"] == "2026-12-14" for r in rows)
+    assert any(r["api_note"] for r in rows) and any(not r["api_note"] for r in rows)
+
+
+def test_a_dollar_sign_in_a_file_stem_prints_as_written(tmp_path):
+    row = plots.tpot_series(plots._load([_file(tmp_path, name="a$b$c.json")]))[0]
+    assert plots._bar_label(row).count("\\$") == 2
+
+
+def test_nonpositive_values_and_fractional_or_duplicate_levels_are_not_drawn(tmp_path):
+    path = _ramp_file(tmp_path)
+    data = json.loads(Path(path).read_text())
+    data["runs"][0]["value"] = -5.0
+    ramp = data["derived"]["concurrency"]
+    ramp["budget_ms_per_token"] = -3.0
+    ramp["levels"] += [
+        {"concurrency": 2.5, "completed": 2, "errors": 0, "short": 0, "p95_tpot_ms": 1.0,
+         "aggregate_tokens_per_sec": 1.0},
+        {"concurrency": 1, "completed": 1, "errors": 0, "short": 0, "p95_tpot_ms": 99.0,
+         "aggregate_tokens_per_sec": 99.0},
+    ]
+    ramp["levels"][0]["errors"] = -2
+    Path(path).write_text(json.dumps(data))
+    loaded = plots._load([path])
+    assert plots.tpot_series(loaded) == []
+    (row,) = plots.concurrency_series(loaded)
+    assert row["budget_ms"] is None
+    assert [lv["users"] for lv in row["levels"]] == [1, 4]  # ascending, one per count
+    assert row["levels"][0]["p95_tpot_ms"] == 25.0 and row["levels"][0]["errors"] == 0
+
+
+def test_a_ramp_with_no_p95_and_no_budget_makes_no_empty_legend_warning(tmp_path, recwarn):
+    path = _ramp_file(tmp_path, p95=None)
+    data = json.loads(Path(path).read_text())
+    for lv in data["derived"]["concurrency"]["levels"]:
+        lv["p95_tpot_ms"] = None
+    del data["derived"]["concurrency"]["budget_ms_per_token"]
+    Path(path).write_text(json.dumps(data))
+    assert plots.plot_concurrency(plots._load([path]), str(tmp_path / "n.png"))
+    assert not [w for w in recwarn if "No artists" in str(w.message)]
+
+
+def test_the_bar_annotations_say_above_or_at_the_ceiling(tmp_path, monkeypatch):
+    figures = _figures(monkeypatch)
+    above = _file(tmp_path, name="a.json")
+    data = json.loads(Path(above).read_text())
+    data["runs"][1].update(value=120.0, stdev=0.5)
+    Path(above).write_text(json.dumps(data))
+    within = _file(tmp_path, name="w.json")
+    data["runs"][1].update(value=99.9, stdev=0.5)
+    Path(within).write_text(json.dumps(data))
+    plots.plot_tps_vs_ceiling(plots._load([above, within]), str(tmp_path / "t.png"))
+    texts = [t.get_text() for t in figures[0].axes[0].texts]
+    assert any("above the ceiling" in t and "inputs do not describe" in t for t in texts)
+    assert any("at the ceiling" in t and "within its stdev" in t for t in texts)
