@@ -20,7 +20,7 @@ The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified 
 git-ignored). Besides the E4B weights, the only other download is the labelled mlx-community cross-check in `models/build/crosscheck-gemma-4-e4b-it-4bit` (5.2 GB, not a rung). 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
 
 Cost inputs (Sourav, 2026-12-18; he said they may be public): machine 272000 INR; electricity 7.70 to 9.29 INR/kWh from TERC Tariff
-Order FY 2026-27 page 189 (slab 2 or slab 4, plus FPPPAS 0.77; https://terc.tripura.gov.in/sites/default/files/documents/TERC%20Tariff%20Order%20for%20FY%202026-27.pdf); 91.9857 INR per USD (RBI/FBIL, 1 pm 16 Dec 2026; https://www.rbi.org.in/). S9 #32 curates `results/m6-32gb/`: replace or drop the spilled concurrency file there. They are not in any
+Order FY 2026-27 page 189 (slab 2 or slab 4, plus FPPPAS 0.77; https://terc.tripura.gov.in/sites/default/files/documents/TERC%20Tariff%20Order%20for%20FY%202026-27.pdf); 91.9857 INR per USD (RBI/FBIL, 1 pm 16 Dec 2026, read from the RBI home page https://www.rbi.org.in/, which is not a permalink: a later `--units-per-usd-source` needs a dated reference-rate page or a screenshot). S9 #32 curates `results/m6-32gb/`: replace or drop the spilled concurrency file there. They are not in any
 results file yet, because no measured or sourced wattage exists (see Gotchas). Open for Sourav (design §10): where, if anywhere, the
 deck is published (needed at S11).
 

@@ -21,7 +21,7 @@ load nor other jobs), but observed.conditions and observed.memory in the file re
     spilled is true;
   - 1-minute load average 3.41 at the start.
 Observed by the operator (the assistant) in `vm.swapusage` and `ps` and NOT recorded in the file: the swap
-file was almost full (22.5 GB total, under 1 GB free), and a Virtualization.framework VM process (another of
+file was almost full (22528 MiB total, which is 23.6 GB decimal as the file's 22.793 GB is, with about 0.8 GB free), and a Virtualization.framework VM process (another of
 Sourav's jobs) was running throughout. It was not stopped or touched.
 A quiet-machine repeat (other jobs stopped, swap cleared) should replace this file, via --force or a
 new --out, before any of these figures is quoted as the capstone's headline. Until then they are a
@@ -37,7 +37,9 @@ Single stream (observed in the file; median of 5 iterations, every iteration is 
 ran on the same -np 8, -c 32768 server as the ramp and on a spilled, not-quiet machine, so they are NOT the
 E4B Q4_K_M headline (that comes from S9's quiet run):
   TPOT 23.485 ms (stdev 0.167), tokens/s 42.58 (stdev 0.300), TTFT 163.8 ms, cold start 2.04 s,
-  peak RSS 6.284 GB (process tree). All 5 iterations generated 128 tokens.
+  peak RSS 6.284 GB (process tree). The server counted 128 generated tokens in all 5 iterations
+  (protocol.generated_tokens); the first iteration's raw_timings has 125 entries (the first-token time and
+  124 gaps), so a few counted tokens produced no streamed delta; not investigated.
   The derived roofline ceiling in the file is 42.5 tok/s (170 GB/s over a 4.0 GB weights-only
   estimate; no KV, config.json dims unavailable). The measured 42.58 is slightly ABOVE that
   ceiling, so the 4.0 GB bytes-per-token estimate is not exact for this model (the file on disk is
@@ -55,11 +57,13 @@ Concurrency ramp (budget 50 ms p95 per token, 8 slots, identical prompt, one req
   max_users_within_budget is 8 and limited_by is "levels": the ramp stopped at the largest level asked
   for, not where the budget broke. 8 is a lower bound, not the machine's limit. The ramp was not run
   past 8 because the server had 8 slots.
-  The pooled p95 is above the per-request p95 at every level, including 1 user (30.9 ms against 23.7 ms),
-  where no other request exists to interrupt a decode. In the single-stream raw_timings a long gap is
-  often followed at once by a short one (29.03 then 17.56 ms; 35.84 then 13.93 ms), which looks like
-  bunched delivery or client or scheduler jitter. The cause is NOT established. request_p95_tpot_ms in
-  the file is the per-request figure.
+  The two p95 columns are different statistics and must not be compared: p95_tpot_ms is a nearest-rank
+  p95 over the pooled per-token gaps (a gap-level tail), request_p95_tpot_ms is a p95 over per-request
+  MEDIAN gaps (harness/concurrency.py). At 1 user the latter is just that one request's median (23.692
+  against p50 23.689), and the tail of 127 gaps is naturally above their median. Separate observation, not
+  a finding: in the first single-stream iteration's raw_timings (not the ramp's gaps, which are not in
+  the file) a long gap is often followed at once by a short one (29.03 then 17.56 ms; 35.84 then 13.93 ms)
+  but not always (27.61 then 30.42 ms); the cause is not investigated.
 
 Checks of the open risks from the plan:
   1. cache_prompt: false IS honoured by this server (observed.server.cache_check): the second identical
@@ -77,7 +81,8 @@ Checks of the open risks from the plan:
      warm-up and 5 generations of 128 tokens, cache_n 0 each time): median client gap 23.713 ms against
      median server predicted_per_token_ms 24.328 ms. They agree to 2.6 % of the client figure; the server figure is a mean over
      all 128 predicted tokens including the first, the client figure a median that drops the first gap.
-     The script's own output (the script is not run in CI and its output is not a committed file):
+     The script's output, reformatted here (a generation index added; same order and values as printed;
+     the script is not run in CI and its raw output is not a committed file):
        client 23.713 | server 24.328 | cache_n 0 | 128 tokens   (generation 1)
        client 23.543 | server 23.871 | cache_n 0 | 128 tokens   (generation 2)
        client 23.676 | server 24.039 | cache_n 0 | 128 tokens   (generation 3)
