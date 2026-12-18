@@ -4,26 +4,27 @@
   "env": {
     "chip": "TEST INPUT machine",
     "runtime": "mlx-lm",
-    "runtime_version": "TEST INPUT"
+    "runtime_version": "TEST INPUT",
+    "power_source": "measured (powermetrics)"
   },
   "runs": [
     {
       "metric": "ttft_ms",
       "value": 100.0,
       "stdev": 1.0,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     },
     {
       "metric": "tpot_ms",
       "value": 33.0,
       "stdev": 0.5,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     },
     {
       "metric": "tokens_per_sec",
       "value": 30.0,
       "stdev": 0.2,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     }
   ],
   "derived": {
@@ -100,7 +101,7 @@
     }
   },
   "observed": {
-    "label": "MEASURE",
+    "label": "TEST INPUT",
     "memory": {
       "peak_rss_gb": 4.0,
       "rss_scope": "process-tree",
@@ -119,6 +120,18 @@
       "swap_used_gb": 1.5,
       "load_average_1m": 0.8,
       "other_llama_servers": 0
+    },
+    "power": {
+      "status": "measured",
+      "detail": null,
+      "avg_watts": 20.0,
+      "samples": 40,
+      "interval_ms": 500,
+      "window_s": 20.0,
+      "expected_samples": 40,
+      "min_watts": 18.0,
+      "max_watts": 22.0,
+      "scope": "on-die CPU+GPU+ANE power from powermetrics; not wall power; includes whatever else runs on the SoC"
     }
   }
 }

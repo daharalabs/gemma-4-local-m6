@@ -3,17 +3,18 @@ Conditions at the start: pressure level 1, swap in use 1.5 GB, load average 0.8;
 
 Read first
   - The user count is a lower bound: the budget never broke in the ramp.
-  - The measured rate reaches the derived ceiling; the ceiling misses this run.
+  - The measured rate is above the derived ceiling: the ceiling's inputs do not describe this run.
 
 Latency
-  Measured TTFT 160.0 ms, TPOT 23.5 ms, 42.5 tok/s single stream.
+  Measured TTFT 210.0 ms, TPOT 31.0 ms, 33.0 tok/s single stream.
   On a short single-stream request there is no network round trip, so this is
   the whole latency. An API adds its round trip on top of its own decode time.
+  These figures carry the caveats under Read first.
   Held at least 8 concurrent users under the 50.0 ms/token budget; the ramp only ran
   up to the requested levels, so nothing is measured above them.
 
 Memory
-  Observed: peak RSS 4.0 GB (process-tree), Metal peak 5.0 GB, swap increase 0.0 GB; spilled: no.
+  Observed: peak RSS 3.1 GB (process-tree), Metal peak 5.0 GB, swap increase 0.0 GB; spilled: no.
   Spill means swap grew past a recorded tolerance (0.1 GB, provisional) or memory pressure rose from normal; it is not 'RSS above RAM'.
   Pressure level 1 at the start, 1 at the peak.
 
@@ -26,5 +27,5 @@ Cost
   --machine-cost, --currency and a source for each; there are no defaults.)
 
 Efficiency
-  Measured 42.5 tok/s is at or within one stdev of the 42.5 tok/s derived ceiling (TEST INPUT weights only).
+  Measured 33.0 tok/s is above the 32.5 tok/s derived ceiling [TEST INPUT weights only].
   The ceiling's inputs do not describe this run, and the cause is not established.

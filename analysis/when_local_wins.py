@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 # results/SCHEMA.md. Committed files are never edited, so every version the code has written
@@ -36,26 +37,50 @@ def _fmt(value, spec: str = ".1f", unit: str = "") -> str:
     return "n/a" if value is None else f"{value:{spec}}{unit}"
 
 
-def reaches_ceiling(measured, stdev, ceiling) -> bool:
-    """Is a measured rate at, or within one stdev of, its derived ceiling?
+def _d(value) -> dict:
+    """A dict, or an empty one: a null or wrong-typed block in a hand-edited file."""
+    return value if isinstance(value, dict) else {}
 
-    A ceiling is DERIVED (FACTS §0 rule 2); a run that reaches it says the ceiling's inputs do not
-    describe that run. The plots use this same predicate.
+
+def _num(value):
+    """A finite number (bools and strings are not numbers here), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def ceiling_position(measured, stdev, ceiling) -> str | None:
+    """Where a measured rate sits against its DERIVED ceiling (FACTS §0 rule 2).
+
+    ``above``: faster than a "no faster than X" bound, so the bound's inputs do not describe the
+    run. ``within``: below it by less than one stdev (at the ceiling within noise). ``below``:
+    clearly below. ``None``: no usable ceiling or rate.
     """
-    if not ceiling or measured is None:
-        return False
-    return measured + (stdev or 0) >= ceiling
+    measured, ceiling = _num(measured), _num(ceiling)
+    if not ceiling or ceiling <= 0 or measured is None:
+        return None
+    if measured > ceiling:
+        return "above"
+    return "within" if measured + (_num(stdev) or 0.0) >= ceiling else "below"
+
+
+def reaches_ceiling(measured, stdev, ceiling) -> bool:
+    """Is a measured rate at, above, or within one stdev below its derived ceiling?
+
+    The plots use this same predicate.
+    """
+    return ceiling_position(measured, stdev, ceiling) in ("above", "within")
 
 
 def _tps_and_ceiling(data: dict):
     runs = _runs_by_metric(data)
     tps = runs.get("tokens_per_sec", {})
-    ceiling = (data.get("derived", {}).get("roofline") or {}).get("tokens_per_sec_ceiling")
+    ceiling = _d(_d(data.get("derived")).get("roofline")).get("tokens_per_sec_ceiling")
     return tps.get("value"), tps.get("stdev"), ceiling
 
 
 def _conditions_line(data: dict) -> str:
-    cond = data.get("observed", {}).get("conditions") or {}
+    cond = _d(_d(data.get("observed")).get("conditions"))
 
     def get(key, unit=""):
         value = cond.get(key)
@@ -71,36 +96,37 @@ def _conditions_line(data: dict) -> str:
 def caveats(data: dict) -> list[str]:
     """What limits the evidence in this file, one line each; empty when nothing recorded does.
 
-    An empty list means only that no recorded condition tripped: an unreadable reading counts as
-    a caveat (it fails closed), and jobs other than llama-server are never detected.
+    An empty list means only that no recorded condition tripped: an unreadable or wrong-typed
+    reading counts as a caveat (it fails closed), and jobs other than llama-server are never
+    detected. Swap and load are printed, not judged: no threshold is sourced.
     """
     out: list[str] = []
-    obs = data.get("observed") or {}
-    mem = obs.get("memory")
+    obs = _d(data.get("observed"))
+    mem = _d(obs.get("memory"))
     if not mem:
         out.append("There is no memory reading in this file: whether the run spilled is unknown.")
     else:
         spilled = mem.get("spilled")
         if spilled is True:
             out.append(
-                "The run spilled (swap grew or memory pressure rose): its speed figures may be "
-                "depressed and are not a headline."
+                "The run spilled (swap grew or memory pressure rose, see Memory): its speed "
+                "figures may be depressed and are not a headline."
             )
-        elif spilled is None:
+        elif spilled is not False:
             out.append("Whether the run spilled is unknown: the spill signal was not recorded.")
-        start, peak = mem.get("pressure_start"), mem.get("pressure_peak")
+        start, peak = _num(mem.get("pressure_start")), _num(mem.get("pressure_peak"))
         if start is None or peak is None:
             out.append("Memory pressure was not readable during the run.")
         else:
             if start > 1:
-                out.append(f"Memory pressure started above normal (level {start}).")
+                out.append(f"Memory pressure started above normal (level {start:.0f}).")
             if peak > 1 and spilled is not True:
-                out.append(f"Memory pressure reached level {peak} during the run.")
+                out.append(f"Memory pressure reached level {peak:.0f} during the run.")
         if mem.get("rss_scope") == "client-only":
             out.append("The RSS is the benchmark client's, not the model's footprint.")
         if mem.get("sampler_error"):
             out.append(f"Memory sampling stopped early ({mem['sampler_error']}): partial readings.")
-    cond = obs.get("conditions")
+    cond = _d(obs.get("conditions"))
     if not cond:
         out.append("No start conditions were recorded (AC power, Low Power Mode, other servers).")
     else:
@@ -108,33 +134,45 @@ def caveats(data: dict) -> list[str]:
             out.append("The machine was not confirmed to be on AC power.")
         if cond.get("low_power_mode") is not False:
             out.append("Low Power Mode was on or not readable.")
-        others = cond.get("other_llama_servers")
-        if others is None or others > 0:
+        others = _num(cond.get("other_llama_servers"))
+        if others is None or others != 0:
             out.append("Another llama-server may have been running (count not zero or unreadable).")
-    server = obs.get("server")
-    if server and (server.get("cache_check") or {}).get("bypassed") is not True:
+        level = _num(cond.get("pressure_level"))
+        if level is None or level != 1:
+            out.append("Memory pressure at the start was not normal, or was not readable.")
+    server = _d(obs.get("server"))
+    llama = str(_d(data.get("env")).get("runtime", "")).startswith("llama")
+    if (server or llama) and _d(server.get("cache_check")).get("bypassed") is not True:
         out.append(
             "The server's prompt cache was not shown to be bypassed, so TTFT and throughput "
             "are not clean prefill figures."
         )
-    ramp = (data.get("derived") or {}).get("concurrency") or {}
+    ramp = _d(_d(data.get("derived")).get("concurrency"))
     if ramp.get("limited_by") in ("levels", "slots"):
         out.append("The user count is a lower bound: the budget never broke in the ramp.")
-    for level in ramp.get("levels") or []:
-        n = level.get("concurrency")
-        if level.get("errors") or level.get("short") or (level.get("completed") or 0) < (n or 0):
-            out.append(f"The {n} users level had failed or short requests: it is not clean.")
-    cost = (data.get("derived") or {}).get("cost_crossover")
+    levels = ramp.get("levels")
+    for level in levels if isinstance(levels, list) else []:
+        level = _d(level)
+        n = _num(level.get("concurrency"))
+        done = _num(level.get("completed"))
+        if n is None or done is None or done < n or level.get("errors") or level.get("short"):
+            label = "?" if n is None else f"{n:.0f}"
+            out.append(f"The {label} users level had failed or short requests: it is not clean.")
+    cost = _d(_d(data.get("derived")).get("cost_crossover"))
     if cost and not str(cost.get("power_source", "")).startswith("measured"):
         out.append("The cost crossover uses an assumed power figure, not a measured one.")
     tps, stdev, ceiling = _tps_and_ceiling(data)
-    if reaches_ceiling(tps, stdev, ceiling):
-        out.append("The measured rate reaches the derived ceiling; the ceiling misses this run.")
+    position = ceiling_position(tps, stdev, ceiling)
+    if position == "above":
+        out.append("The measured rate is above the derived ceiling: the ceiling's inputs do not "
+                   "describe this run.")
+    elif position == "within":
+        out.append("The measured rate is at the derived ceiling within its stdev.")
     return out
 
 
 def _memory_lines(data: dict) -> list[str]:
-    mem = data.get("observed", {}).get("memory")
+    mem = _d(_d(data.get("observed")).get("memory"))
     lines = ["Memory"]
     if not mem:
         lines.append("  (no memory reading in this file)")
@@ -171,8 +209,9 @@ def _memory_lines(data: dict) -> list[str]:
 def _cost_lines(cost: dict) -> list[str]:
     """The crossover, field by field; a missing field is named, never a KeyError."""
     out: list[str] = []
+    cost = _d(cost)
     missing = lambda name: out.append(f"  (crossover incomplete: {name} missing)")  # noqa: E731
-    local_1m = cost.get("local_usd_per_1m_output_tokens")
+    local_1m = _num(cost.get("local_usd_per_1m_output_tokens"))
     src = cost.get("power_source", "")
     if local_1m is None:
         missing("local_usd_per_1m_output_tokens")
@@ -183,15 +222,14 @@ def _cost_lines(cost: dict) -> list[str]:
         "SSD and"
     )
     out.append("  charger loss, so the electricity cost is understated.")
-    prov = (cost.get("inputs") or {}).get("provenance")
+    prov = _d(_d(cost.get("inputs")).get("provenance"))
     if prov:
         code = prov.get("currency", "")
-        if prov.get("machine_cost") is None:
+        machine = _num(prov.get("machine_cost"))
+        if machine is None:
             missing("machine_cost")
         else:
-            out.append(
-                f"  Machine: {prov['machine_cost']:,} {code} ({prov.get('machine_cost_source')})."
-            )
+            out.append(f"  Machine: {machine:,.0f} {code} ({prov.get('machine_cost_source')}).")
         out.append(
             f"  Electricity: {prov.get('electricity_rate')} {code}/kWh "
             f"({prov.get('electricity_rate_source')})."
@@ -201,11 +239,13 @@ def _cost_lines(cost: dict) -> list[str]:
                 f"  Exchange: {prov['units_per_usd']} {code} per USD "
                 f"({prov.get('units_per_usd_source')})."
             )
-    for row in cost.get("vs_api", []):
+    rows = cost.get("vs_api")
+    for row in rows if isinstance(rows, list) else []:
+        row = _d(row)
         if row.get("api_name") is None:
             missing("api_name")
             continue
-        n = row.get("breakeven_output_tokens")
+        n = _num(row.get("breakeven_output_tokens"))
         head = (
             f"  vs {row['api_name']} (${row.get('api_output_usd_per_1m')}/1M, "
             f"read {row.get('read_date')}): "
@@ -215,10 +255,11 @@ def _cost_lines(cost: dict) -> list[str]:
                 head + "local does not win on cost alone; the case rests on latency or privacy."
             )
         else:
-            out.append(head + f"local wins above {n:,} output tokens (payback volume).")
+            out.append(head + f"local wins above {n:,.0f} output tokens (payback volume).")
         if row.get("api_note"):
             out.append(f"      note: {row['api_note']}")
-    for note in cost.get("notes", []):
+    notes = cost.get("notes")
+    for note in notes if isinstance(notes, list) else []:
         out.append(f"  {note}")
     return out
 
@@ -232,7 +273,7 @@ def verdict(data: dict) -> str:
         )
     env = data.get("env", {})
     runs = _runs_by_metric(data)
-    derived = data.get("derived", {})
+    derived = _d(data.get("derived"))
     lines: list[str] = []
     if env.get("runtime") == "fake":
         lines.append("SYNTHETIC RESULT (runtime 'fake'): not a measurement.")
@@ -268,8 +309,10 @@ def verdict(data: dict) -> str:
         )
     else:
         lines.append("  (no latency run in this file; run: python -m harness.bench ...)")
+    if read_first and (ttft is not None or conc is not None):
+        lines.append("  These figures carry the caveats under Read first.")
     if conc is not None:
-        ramp = derived.get("concurrency", {})
+        ramp = _d(derived.get("concurrency"))
         budget = ramp.get("budget_ms_per_token")
         users = int(conc)
         limited_by = ramp.get("limited_by")
@@ -291,13 +334,16 @@ def verdict(data: dict) -> str:
             lines.append(
                 f"  Held {users} concurrent users (the budget is not recorded in this file)."
             )
-        elif limited_by is None:  # a file that predates limited_by: no claim about what is above
-            lines.append(f"  Held {users} concurrent users under the {budget} ms/token budget.")
-        else:  # the budget broke
+        elif limited_by == "budget":  # the budget broke
             lines.append(
                 f"  Held {users} concurrent users under the {budget} ms/token budget; above that,"
             )
             lines.append("  batched API serving is where throughput wins.")
+        else:  # no limit recorded (an older file) or one this reader does not know: no claim
+            lines.append(
+                f"  Held {users} concurrent users under the {budget} ms/token budget (what "
+                "limited the ramp is not recorded)."
+            )
     lines.append("")
 
     lines.extend(_memory_lines(data))
@@ -322,37 +368,36 @@ def verdict(data: dict) -> str:
         )
     lines.append("")
 
-    # The roofline gap, stated honestly.
-    rl = derived.get("roofline")
-    if rl and tps is not None:
-        ceiling = rl.get("tokens_per_sec_ceiling")
-        if ceiling:  # a missing or zero ceiling has nothing to compare against
-            lines.append("Efficiency")
-            basis = rl.get("basis", "")
-            if reaches_ceiling(tps, runs.get("tokens_per_sec", {}).get("stdev"), ceiling):
-                lines.append(
-                    f"  Measured {tps:.1f} tok/s is at or within one stdev of the {ceiling:.1f} "
-                    f"tok/s derived ceiling ({basis})."
-                )
-                lines.append(
-                    "  The ceiling's inputs do not describe this run, and the cause is not "
-                    "established."
-                )
-            else:
-                lines.append(
-                    f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s roofline ceiling "
-                    f"({100.0 * tps / ceiling:.0f}% of the ceiling; {basis})."
-                )
-                if read_first:
-                    lines.append(
-                        "  The ceiling is derived from bandwidth; this run has caveats (Read "
-                        "first), so the gap is not attributed."
-                    )
-                else:
-                    lines.append(
-                        "  The ceiling is derived from bandwidth; the gap is real overhead, "
-                        "not a target to fake."
-                    )
+    # The roofline gap, stated honestly: a ceiling is derived, never an observation.
+    rl = _d(derived.get("roofline"))
+    ceiling = _num(rl.get("tokens_per_sec_ceiling"))
+    if tps is not None and ceiling:  # a missing or zero ceiling has nothing to compare against
+        lines.append("Efficiency")
+        basis = rl.get("basis", "")
+        position = ceiling_position(tps, runs.get("tokens_per_sec", {}).get("stdev"), ceiling)
+        if position == "above":
+            lines.append(
+                f"  Measured {tps:.1f} tok/s is above the {ceiling:.1f} tok/s derived ceiling "
+                f"[{basis}]."
+            )
+            lines.append(
+                "  The ceiling's inputs do not describe this run, and the cause is not "
+                "established."
+            )
+        elif position == "within":
+            lines.append(
+                f"  Measured {tps:.1f} tok/s is at the {ceiling:.1f} tok/s derived ceiling "
+                f"within its stdev [{basis}]."
+            )
+        else:
+            lines.append(
+                f"  Measured {tps:.1f} tok/s against a {ceiling:.1f} tok/s roofline ceiling "
+                f"({100.0 * tps / ceiling:.0f}% of the ceiling) [{basis}]."
+            )
+            lines.append(
+                "  The ceiling is derived from bandwidth, not an observation; the gap is not "
+                "attributed to a cause."
+            )
     return "\n".join(lines)
 
 

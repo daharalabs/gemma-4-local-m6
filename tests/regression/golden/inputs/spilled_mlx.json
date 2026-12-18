@@ -11,19 +11,19 @@
       "metric": "ttft_ms",
       "value": 150.0,
       "stdev": 1.0,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     },
     {
       "metric": "tpot_ms",
       "value": 50.0,
       "stdev": 0.5,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     },
     {
       "metric": "tokens_per_sec",
       "value": 20.0,
       "stdev": 1.0,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     }
   ],
   "derived": {
@@ -33,7 +33,7 @@
     }
   },
   "observed": {
-    "label": "MEASURE",
+    "label": "TEST INPUT",
     "memory": {
       "peak_rss_gb": 4.0,
       "rss_scope": "process-tree",

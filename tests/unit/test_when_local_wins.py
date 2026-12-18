@@ -329,22 +329,40 @@ def test_reaches_ceiling_boundaries(measured, stdev, ceiling, expect):
     assert reaches_ceiling(measured, stdev, ceiling) is expect
 
 
-def test_a_measured_rate_within_a_stdev_of_the_ceiling_names_no_cause():
-    d = _data()
-    d["runs"][2] = {"metric": "tokens_per_sec", "value": 99.8, "stdev": 0.5}
-    text = verdict(d)
-    assert "at or within one stdev of the 100.0 tok/s derived ceiling" in text
-    assert "cause is not established" in text
-    assert "real overhead" not in text and "(100% of the ceiling" not in text
-    assert any("ceiling" in c for c in _read_first(d))
+def _set_tps(d, value, stdev):
+    run = next(r for r in d["runs"] if r["metric"] == "tokens_per_sec")
+    run.update(value=value, stdev=stdev)
 
 
-def test_the_overhead_sentence_is_only_for_a_run_with_no_caveats():
-    assert "real overhead" in verdict(_data())
-    d = _data()
+def _set_spilled(d):
     d["observed"]["memory"]["spilled"] = True
+    return d
+
+
+def test_a_rate_above_the_ceiling_says_the_inputs_do_not_describe_the_run_and_no_cause():
+    d = _data()
+    _set_tps(d, 120.0, 0.5)
     text = verdict(d)
-    assert "real overhead" not in text and "Read first" in text
+    assert "is above the 100.0 tok/s derived ceiling" in text
+    assert "inputs do not describe this run, and the cause is not established" in text
+    assert "within its stdev" not in text and "real overhead" not in text
+    assert any("above the derived ceiling" in c for c in _read_first(d))
+
+
+def test_a_rate_just_below_the_ceiling_is_at_it_within_noise_and_claims_no_inputs_error():
+    d = _data()
+    _set_tps(d, 99.8, 0.5)
+    text = verdict(d)
+    assert "is at the 100.0 tok/s derived ceiling within its stdev" in text
+    assert "inputs do not describe" not in text and "real overhead" not in text
+    assert any("at the derived ceiling within its stdev" in c for c in _read_first(d))
+
+
+def test_a_clearly_slower_run_never_has_its_gap_attributed_to_a_cause():
+    for d in (_data(), _set_spilled(_data())):
+        text = verdict(d)
+        assert "(50% of the ceiling)" in text and "not attributed to a cause" in text
+        assert "real overhead" not in text
 
 
 def test_a_ramp_without_a_concurrency_block_prints_no_none_and_no_api_claim():
@@ -378,7 +396,7 @@ def test_assumed_power_is_a_caveat_and_measured_power_is_not():
     assumed = _with_crossover(power_source="assumed via --power-watts (not measured)")
     measured = _with_crossover(power_source="measured (powermetrics)")
     assert any("assumed" in c for c in _read_first(assumed))
-    assert not any("assumed" in c for c in _read_first(measured))
+    assert "Read first" not in verdict(measured).splitlines()
 
 
 def test_a_pressure_rise_without_a_spill_is_still_a_caveat_and_is_not_said_twice_when_spilled():
@@ -388,3 +406,73 @@ def test_a_pressure_rise_without_a_spill_is_still_a_caveat_and_is_not_said_twice
     d["observed"]["memory"]["spilled"] = True
     block = " ".join(_read_first(d))
     assert "spilled" in block and "reached level" not in block
+
+
+def test_exactly_one_other_server_and_a_non_normal_start_level_are_caveats():
+    d = _data()
+    d["observed"]["conditions"]["other_llama_servers"] = 1
+    assert any("llama-server" in c for c in _read_first(d))
+    d = _data()
+    d["observed"]["conditions"]["pressure_level"] = 4
+    assert any("not normal" in c for c in _read_first(d))
+
+
+@pytest.mark.parametrize("limited_by", ["levels", "slots"])
+def test_each_lower_bound_kind_is_a_caveat(limited_by):
+    assert any("lower bound" in c for c in _read_first(_with_ramp(limited_by)))
+
+
+@pytest.mark.parametrize("level", [
+    {"concurrency": 4, "completed": 3, "errors": 0, "short": 0},
+    {"concurrency": 4, "completed": 4, "errors": 2, "short": 0},
+    {"concurrency": 4, "completed": 4, "errors": 0, "short": 1},
+    {"concurrency": None, "completed": 4, "errors": 0, "short": 0},
+])
+def test_each_way_a_level_can_be_unclean_is_a_caveat(level):
+    d = _with_ramp("budget")
+    d["derived"]["concurrency"]["levels"] = [level]
+    assert any("not clean" in c for c in _read_first(d))
+
+
+@pytest.mark.parametrize("start, peak", [(1, None), (None, 1)])
+def test_one_unreadable_pressure_value_is_enough_for_a_caveat(start, peak):
+    d = _data()
+    d["observed"]["memory"].update(pressure_start=start, pressure_peak=peak)
+    assert any("not readable" in c for c in _read_first(d))
+
+
+def test_a_rate_exactly_at_the_ceiling_is_within_and_above_by_a_hair_is_above():
+    assert reaches_ceiling(42.5, 0, 42.5) is True
+    assert reaches_ceiling(42.4999, 0, 42.5) is False
+
+
+def test_a_llama_cpp_file_with_no_server_block_has_an_unproven_cache_bypass():
+    d = _data()
+    d["env"]["runtime"] = "llama.cpp"
+    assert any("prompt cache" in c for c in _read_first(d))
+
+
+def test_an_unknown_limited_by_makes_no_api_claim():
+    d = _with_ramp("something-new")
+    text = verdict(d)
+    assert "where throughput wins" not in text and "not recorded" in text
+
+
+@pytest.mark.parametrize("mangle", [
+    lambda d: d.update(observed=None),
+    lambda d: d.update(derived=None),
+    lambda d: d["observed"].update(memory="x", conditions=[1], server=5),
+    lambda d: d["observed"]["memory"].update(pressure_start="1", pressure_peak="2"),
+    lambda d: d["observed"]["conditions"].update(other_llama_servers="0", pressure_level="1"),
+    lambda d: d["derived"]["roofline"].update(tokens_per_sec_ceiling="100"),
+    lambda d: d["derived"].update(concurrency=[1], cost_crossover="x"),
+    lambda d: d["derived"].update(concurrency={"levels": "x", "limited_by": "levels"}),
+    lambda d: d["derived"].update(concurrency={"levels": [None, {"completed": "x"}]}),
+    lambda d: d["runs"][2].update(stdev="x"),
+    lambda d: d["runs"][2].update(value=float("nan")),
+])
+def test_a_hand_edited_file_with_wrong_typed_blocks_gives_text_not_a_traceback(mangle):
+    d = _data()
+    d["runs"].append({"metric": "max_concurrent_users", "value": 3})
+    mangle(d)
+    assert "When does local win" in verdict(d)

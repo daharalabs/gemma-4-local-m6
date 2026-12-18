@@ -43,8 +43,22 @@ def test_every_golden_says_it_is_a_test_input(name):
     assert "TEST INPUT" in _input(name)["_fixture"]
 
 
-def test_the_fixtures_are_not_the_committed_results():
-    root = Path(__file__).resolve().parents[2] / "results" / "m6-32gb"
-    committed = {p.read_text() for p in root.glob("*.json")}
-    assert all(json.dumps(_input(n)) not in committed for n in NAMES)
-    assert all(_input(n)["env"]["chip"] == "TEST INPUT machine" for n in NAMES)
+def _labels(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "label":
+                yield value
+            else:
+                yield from _labels(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _labels(value)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_fixture_label_says_it_was_measured(name):
+    """A fixture is read by tools that trust labels; none may say MEASURE."""
+    data = _input(name)
+    assert data["env"]["chip"] == "TEST INPUT machine"
+    assert all("TEST INPUT" in label for label in _labels(data) if "DERIVED" not in label)
+    assert "MEASURE" not in set(_labels(data))

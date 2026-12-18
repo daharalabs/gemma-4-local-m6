@@ -9,21 +9,21 @@
   "runs": [
     {
       "metric": "ttft_ms",
-      "value": 160.0,
+      "value": 210.0,
       "stdev": 1.0,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     },
     {
       "metric": "tpot_ms",
-      "value": 23.5,
+      "value": 31.0,
       "stdev": 0.5,
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     },
     {
       "metric": "tokens_per_sec",
-      "value": 42.5,
-      "stdev": 0.3,
-      "label": "MEASURE"
+      "value": 33.0,
+      "stdev": 0.2,
+      "label": "TEST INPUT"
     },
     {
       "metric": "max_concurrent_users",
@@ -32,7 +32,7 @@
   ],
   "derived": {
     "roofline": {
-      "tokens_per_sec_ceiling": 42.5,
+      "tokens_per_sec_ceiling": 32.5,
       "basis": "TEST INPUT weights only"
     },
     "concurrency": {
@@ -48,13 +48,13 @@
           "errors": 0,
           "short": 0,
           "error_types": {},
-          "p50_tpot_ms": 24.0,
-          "p95_tpot_ms": 30.0,
-          "request_p95_tpot_ms": 24.0,
-          "ttft_p50_ms": 160.0,
-          "ttft_p95_ms": 160.0,
+          "p50_tpot_ms": 31.0,
+          "p95_tpot_ms": 35.0,
+          "request_p95_tpot_ms": 31.0,
+          "ttft_p50_ms": 210.0,
+          "ttft_p95_ms": 210.0,
           "wall_s": 3.0,
-          "aggregate_tokens_per_sec": 40.0,
+          "aggregate_tokens_per_sec": 32.5,
           "within_budget": true
         },
         {
@@ -63,13 +63,13 @@
           "errors": 0,
           "short": 0,
           "error_types": {},
-          "p50_tpot_ms": 24.0,
-          "p95_tpot_ms": 31.0,
-          "request_p95_tpot_ms": 24.0,
-          "ttft_p50_ms": 160.0,
-          "ttft_p95_ms": 160.0,
+          "p50_tpot_ms": 32.0,
+          "p95_tpot_ms": 37.0,
+          "request_p95_tpot_ms": 32.0,
+          "ttft_p50_ms": 260.0,
+          "ttft_p95_ms": 260.0,
           "wall_s": 3.0,
-          "aggregate_tokens_per_sec": 76.0,
+          "aggregate_tokens_per_sec": 60.0,
           "within_budget": true
         },
         {
@@ -78,13 +78,13 @@
           "errors": 0,
           "short": 0,
           "error_types": {},
-          "p50_tpot_ms": 24.0,
-          "p95_tpot_ms": 36.0,
-          "request_p95_tpot_ms": 24.0,
-          "ttft_p50_ms": 160.0,
-          "ttft_p95_ms": 160.0,
+          "p50_tpot_ms": 36.0,
+          "p95_tpot_ms": 41.0,
+          "request_p95_tpot_ms": 36.0,
+          "ttft_p50_ms": 330.0,
+          "ttft_p95_ms": 330.0,
           "wall_s": 3.0,
-          "aggregate_tokens_per_sec": 130.0,
+          "aggregate_tokens_per_sec": 105.0,
           "within_budget": true
         },
         {
@@ -93,23 +93,23 @@
           "errors": 0,
           "short": 0,
           "error_types": {},
-          "p50_tpot_ms": 24.0,
-          "p95_tpot_ms": 38.0,
-          "request_p95_tpot_ms": 24.0,
-          "ttft_p50_ms": 160.0,
-          "ttft_p95_ms": 160.0,
+          "p50_tpot_ms": 41.0,
+          "p95_tpot_ms": 47.0,
+          "request_p95_tpot_ms": 41.0,
+          "ttft_p50_ms": 450.0,
+          "ttft_p95_ms": 450.0,
           "wall_s": 3.0,
-          "aggregate_tokens_per_sec": 235.0,
+          "aggregate_tokens_per_sec": 180.0,
           "within_budget": true
         }
       ],
-      "label": "MEASURE"
+      "label": "TEST INPUT"
     }
   },
   "observed": {
-    "label": "MEASURE",
+    "label": "TEST INPUT",
     "memory": {
-      "peak_rss_gb": 4.0,
+      "peak_rss_gb": 3.1,
       "rss_scope": "process-tree",
       "metal_peak_gb": 5.0,
       "swap_increase_gb": 0.0,
