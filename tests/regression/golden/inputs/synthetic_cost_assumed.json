@@ -11,19 +11,25 @@
       "metric": "ttft_ms",
       "value": 100.0,
       "stdev": 1.0,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "int4"
     },
     {
       "metric": "tpot_ms",
       "value": 33.0,
       "stdev": 0.5,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "int4"
     },
     {
       "metric": "tokens_per_sec",
       "value": 30.0,
       "stdev": 0.2,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "int4"
     }
   ],
   "derived": {

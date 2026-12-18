@@ -1,0 +1,62 @@
+{
+  "_fixture": "TEST INPUT series, not a measurement",
+  "tpot": [
+    {
+      "file": "synthetic_cost_measured",
+      "runtime": "mlx-lm",
+      "spilled": false,
+      "synthetic": true,
+      "parallel_slots": null,
+      "label": "E4B int4 / mlx-lm / synthetic_cost_measured",
+      "tpot_ms": 33.0,
+      "stdev": 0.5
+    }
+  ],
+  "tps_ceiling": [
+    {
+      "file": "synthetic_cost_measured",
+      "runtime": "mlx-lm",
+      "spilled": false,
+      "synthetic": true,
+      "parallel_slots": null,
+      "label": "E4B int4 / mlx-lm / synthetic_cost_measured",
+      "measured": 30.0,
+      "stdev": 0.2,
+      "ceiling": 60.0,
+      "position": "below"
+    }
+  ],
+  "concurrency": [],
+  "cost": {
+    "file": "synthetic_cost_measured",
+    "runtime": "mlx-lm",
+    "spilled": false,
+    "synthetic": true,
+    "parallel_slots": null,
+    "power_source": "measured (powermetrics)",
+    "machine_cost_usd": 20.0,
+    "local_usd_per_1m": 0.0185,
+    "vs_api": [
+      {
+        "api_name": "Gemini 2.5 Flash-Lite (Google)",
+        "api_output_usd_per_1m": 0.4,
+        "breakeven_output_tokens": 52427184.0
+      },
+      {
+        "api_name": "Gemini 3.1 Flash-Lite (Google)",
+        "api_output_usd_per_1m": 1.5,
+        "breakeven_output_tokens": 13500000.0
+      },
+      {
+        "api_name": "Gemma 3 12B (DeepInfra)",
+        "api_output_usd_per_1m": 0.15,
+        "breakeven_output_tokens": 152112676.0
+      },
+      {
+        "api_name": "Gemma 3 27B (DeepInfra)",
+        "api_output_usd_per_1m": 0.16,
+        "breakeven_output_tokens": 141361257.0
+      }
+    ]
+  }
+}

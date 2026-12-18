@@ -11,24 +11,32 @@
       "metric": "ttft_ms",
       "value": 210.0,
       "stdev": 1.0,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q4_K_M"
     },
     {
       "metric": "tpot_ms",
       "value": 31.0,
       "stdev": 0.5,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q4_K_M"
     },
     {
       "metric": "tokens_per_sec",
       "value": 33.0,
       "stdev": 0.2,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q4_K_M"
     },
     {
       "metric": "max_concurrent_users",
       "value": 8.0,
-      "label": "TEST INPUT"
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q4_K_M"
     }
   ],
   "derived": {

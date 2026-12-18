@@ -4,8 +4,11 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S7 complete; next: S8** (Analysis + plots), first issue **#28** "when_local_wins verdict with golden files".
-Issues #28-#29 are S8; the full list is in `docs/ROADMAP.md`.
+**S8 complete; next: S9** (Full measured ladder), first issue **#30** "Full MLX ladder runs".
+Issues #30-#33 are S9; the full list is in `docs/ROADMAP.md`.
+
+Merged in S8: PR #93 (the S8 plan, issue #92), PR #95 (#28: the verdict starts with what limits the evidence and is pinned by golden
+files) and the PR that carries this file (#29: plots draw from tested series, check the schema and mark spilled runs). No schema bump.
 
 Merged in S7: PR #87 (the S7 plan), PR #88 (#24: concurrency ramp, schema 1.3), PR #89 (#25: powermetrics parser and sampler, `--power`,
 schema 1.4), PR #90 (#26: cost crossover with user-supplied, sourced inputs, schema 1.5) and the PR that carries this file (#27: the first
@@ -25,8 +28,8 @@ results file yet, because no measured or sourced wattage exists (see Gotchas). O
 deck is published (needed at S11).
 
 What exists after S7: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; coverage floor 96 (both
-`fail_under` and `BASELINE_COVERAGE_FLOOR` are 96; 96.71% measured); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 97 (both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 97; 97.08% measured); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
 issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68, #70, #78, #80); the M6 reference machine everywhere, with M4 only as labelled
 historical comparison.
 
@@ -55,6 +58,30 @@ historical comparison.
   `scripts/run_full_ladder.sh` now uses `results/m6-32gb/`, `--require-quiet` and a 60 s cooldown between rungs.
 - **llama.cpp TTFT:** requests set `cache_prompt: false` and the S7 run proved it for llama-server 1.1.1: the second identical request
   reported `cache_n` 0 (`observed.server.cache_check` in the concurrency file). Re-check it if the llama.cpp build changes.
+- **S8 (verdict and plots), read before S9.**
+  - **Goldens are fixtures, not results.** `tests/regression/golden/inputs/{spilled_mlx,concurrency_levels,synthetic_cost_assumed,
+    synthetic_cost_measured}.json` are hand-written (`env.chip` "TEST INPUT machine", labels "TEST INPUT"); `verdict_<name>.txt` and
+    `series_<name>.json` are generated from them (`write_goldens()` in `test_verdict_golden.py` and `test_plot_series_golden.py`;
+    read the diff). S9 replacing the three committed results cannot break them; only the structural tests
+    (`test_committed_results.py`) look at the committed files and must keep passing.
+  - **The verdict leads with its limits.** `analysis.when_local_wins.caveats()` prints a `Read first` block (spilled or unknown spill,
+    pressure, unreadable or bad start conditions, partial sampler, cache bypass not proven, lower-bound or failed ramp, assumed power,
+    a rate at or above its derived ceiling). Unreadable readings are caveats. No block means only that no recorded condition tripped:
+    swap and load at the start are printed in the `Conditions at the start` line but not judged (no sourced threshold), and jobs other
+    than llama-server are not detected.
+  - **The ceiling wording.** `ceiling_position()`: `above` needs `measured - stdev > ceiling` ("the ceiling's inputs do not describe this
+    run, cause not established"); within one stdev either side is `within` (no cause); a rate as noisy as itself prints nothing. The
+    real Q4_K_M file (42.58 +- 0.30 against 42.5) reads `within`. No sentence attributes a gap to a cause.
+  - **Cost lines** always say the power is on-die CPU+GPU+ANE, not wall power, so the electricity cost is understated; a measured-power
+    crossover is checked against `observed.power.status`. With no committed power or cost figure, the real-data verdict says "no cost
+    crossover" and prints no dollar figure.
+  - **Plots** draw from `tpot_series`, `tps_ceiling_series`, `concurrency_series`, `cost_series` (plain data, tested and pinned; PNG
+    pixels never are). A bar carries runtime, file stem, `spilled` (hatched when true or unknown), slot count and a synthetic mark; a
+    file with an unknown schema is skipped with a message; a fourth chart `concurrency.png` exists (aggregate tok/s and p95 against
+    the budget, "at least N users" for a lower bound). `make plots` over the three committed files draws two spilled/unknown-spill
+    bars per rung; do not quote them as a headline.
+  - **Not done in S8, left standing:** the real-data cost verdict needs a measured (`--power sudo` through the `!` prefix) or user-stated
+    wattage; nothing was run on hardware in S8. The roofline's 4.0 GB basis is unchanged.
 - **S7 (concurrency, power, cost), read before S8 and S9.**
   - **The real concurrency result was not taken on a quiet machine.** `E4B-llamacpp-Q4_K_M-concurrency.json`: swap 22.8 GB in use, a VM
     job running, pressure peaked at 2, `spilled: true`; `--require-quiet` passed because it checks pressure only at the start and checks neither swap, load nor other jobs. Single stream 23.5 ms
@@ -75,7 +102,7 @@ historical comparison.
   - **CI's macOS runners** sometimes cancel `test (macos-latest, ...)` after about 15 minutes with 0 steps run; re-run only the failed
     jobs, never bypass the check.
 - **Left standing from the S6 reviews:** the roofline's KV term uses one token and ignores E4B's sliding window and shared-KV
-  layers; `context_len` is the configured value; the concurrency ramp's rounding and thread-safety; `spill_context_length` is dead code; `analysis.plots` has no schema check; a probe hanging past the
+  layers; `context_len` is the configured value; the concurrency ramp's rounding and thread-safety; `spill_context_length` is dead code; a probe hanging past the
   sampler's 2 s join could block exit.
 - **The ladder (S5).** All six E4B rungs exist in `models/build/` (git-ignored): `E4B-mlx-bf16` 14.96 GB, `E4B-mlx-int8` 7.96 GB,
   `E4B-mlx-int4` 4.23 GB, `E4B-F16.gguf` 15.05 GB, `E4B-Q8_0.gguf` 8.00 GB, `E4B-Q4_K_M.gguf` 5.33 GB (measured, `results/s5-e4b-rungs.txt`).
