@@ -22,13 +22,15 @@ DEFAULT_MODEL = "models/build/E4B-Q4_K_M.gguf"
 
 def main(model: str) -> None:
     rt = LlamaCppRuntime(model_path=model, spawn=True, n_parallel=8)
-    rt.load(model)
     try:
+        rt.load(model)
         rt.generate(PROMPT, max_tokens=128)  # warm-up
         clients, servers = [], []
         for _ in range(5):
             r = rt.generate(PROMPT, max_tokens=128)
-            timings = r.server_timings or {}
+            timings = r.server_timings
+            if not timings or "predicted_per_token_ms" not in timings:
+                raise SystemExit("the server sent no timings; nothing to compare")
             client = st.median(r.per_token_ms[1:])
             server = timings["predicted_per_token_ms"]
             clients.append(client)

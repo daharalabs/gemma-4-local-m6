@@ -114,3 +114,9 @@ def test_tokens_streamed_as_reasoning_content_are_counted(stub_llama_server):
     res = _loaded(stub).generate("Say hi", max_tokens=9)
     assert len(res.per_token_ms) == 3 and all(t >= 0 for t in res.per_token_ms)
     assert res.text == "Hello world"
+
+
+def test_a_delta_with_both_fields_keeps_both_pieces_and_counts_one_gap(stub_llama_server):
+    stub = stub_llama_server(tokens=("a", "b"), delta_field="reasoning_content", also_content="Z")
+    res = _loaded(stub).generate("Say hi", max_tokens=9)
+    assert res.text == "aZbZ" and len(res.per_token_ms) == 2

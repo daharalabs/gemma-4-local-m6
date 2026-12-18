@@ -1,6 +1,6 @@
 [MEASURE] S7 #27: real E4B Q4_K_M concurrency ramp on llama.cpp, Apple M6, 32 GB, 2026-12-18.
 File (committed): results/m6-32gb/E4B-llamacpp-Q4_K_M-concurrency.json (schema 1.5).
-Model: models/build/E4B-Q4_K_M.gguf (S5: GGUF Q4_K_M, text-only, 5.0 GB on disk).
+Model: models/build/E4B-Q4_K_M.gguf (S5: GGUF Q4_K_M, text-only, 5.33 GB on disk, results/s5-e4b-rungs.txt).
 Tools: llama-server 1.1.1 (build 12977, commit 1579b0254, Homebrew), Python 3.12.16, macOS 27.2.1.
 
 Reproduce (the harness spawns its own llama-server; bench refuses to overwrite an existing result,
@@ -14,14 +14,15 @@ Client-versus-server timing check (not in the JSON; its output is quoted below):
   python scripts/check_llamacpp_timings.py
 
 THE MACHINE WAS NOT QUIET. Read every number below with this. --require-quiet passed (it checks AC
-power, Low Power Mode, memory pressure level and other llama-servers only), but observed.conditions and
-observed.memory in the file record:
-  - swap in use 22.793 GB at the start, essentially all of the swap file, and unchanged by the run
-    (swap_increase_gb 0.0);
+power, Low Power Mode, memory pressure level at the start and other llama-servers; it checks neither swap,
+load nor other jobs), but observed.conditions and observed.memory in the file record:
+  - swap in use 22.793 GB at the start, unchanged by the run (swap_increase_gb 0.0);
   - memory pressure level 1 at the start and 2 (warn) at its peak during the run; the file's own flag
     spilled is true;
-  - 1-minute load average 3.41 at the start; a Virtualization.framework VM process (another of Sourav's jobs)
-    was running throughout and was not stopped. It was never touched.
+  - 1-minute load average 3.41 at the start.
+Observed by the operator (the assistant) in `vm.swapusage` and `ps` and NOT recorded in the file: the swap
+file was almost full (22.5 GB total, under 1 GB free), and a Virtualization.framework VM process (another of
+Sourav's jobs) was running throughout. It was not stopped or touched.
 A quiet-machine repeat (other jobs stopped, swap cleared) should replace this file, via --force or a
 new --out, before any of these figures is quoted as the capstone's headline. Until then they are a
 measured result under load, in the same position as the first MLX result (results/s6-e4b-int4-run.txt).
@@ -32,14 +33,17 @@ cost inputs are ready (machine 272000 INR; electricity 7.70 to 9.29 INR/kWh from
 2026-27 page 189, slab 2 or slab 4 plus FPPPAS 0.77; 91.9857 INR per USD, RBI/FBIL 1 pm 16 Dec 2026);
 what is missing is a measured power figure (a run with --power sudo) or a user-stated one.
 
-Single stream (observed in the file; median of 5 iterations, every iteration is in the file):
+Single stream (observed in the file; median of 5 iterations, every iteration is in the file). These
+ran on the same -np 8, -c 32768 server as the ramp and on a spilled, not-quiet machine, so they are NOT the
+E4B Q4_K_M headline (that comes from S9's quiet run):
   TPOT 23.485 ms (stdev 0.167), tokens/s 42.58 (stdev 0.300), TTFT 163.8 ms, cold start 2.04 s,
   peak RSS 6.284 GB (process tree). All 5 iterations generated 128 tokens.
   The derived roofline ceiling in the file is 42.5 tok/s (170 GB/s over a 4.0 GB weights-only
   estimate; no KV, config.json dims unavailable). The measured 42.58 is slightly ABOVE that
   ceiling, so the 4.0 GB bytes-per-token estimate is not exact for this model (the file on disk is
-  5.0 GB; E4B keeps per-layer embeddings that need not be read for every token). Treat the ceiling as an
-  estimate here, not a bound; it is DERIVED.
+  5.33 GB; results/s5-e4b-rungs.txt records the 4.0 GB figure as a floor for 4-bit rungs). Treat the ceiling as an
+  estimate here, not a bound; it is DERIVED. One possible reason, NOT tested: E4B has per-layer embeddings
+  that need not be read for every token.
 
 Concurrency ramp (budget 50 ms p95 per token, 8 slots, identical prompt, one request per user per level,
 128 tokens each, 0 errors and 0 short generations at every level):
@@ -51,9 +55,11 @@ Concurrency ramp (budget 50 ms p95 per token, 8 slots, identical prompt, one req
   max_users_within_budget is 8 and limited_by is "levels": the ramp stopped at the largest level asked
   for, not where the budget broke. 8 is a lower bound, not the machine's limit. The ramp was not run
   past 8 because the server had 8 slots.
-  The pooled p95 sits above the per-request p95 (23.7 ms at 1 user) because the pooled gaps include the
-  stalls where another request's prefill interrupts a decode; request_p95_tpot_ms in the file is the
-  per-request figure.
+  The pooled p95 is above the per-request p95 at every level, including 1 user (30.9 ms against 23.7 ms),
+  where no other request exists to interrupt a decode. In the single-stream raw_timings a long gap is
+  often followed at once by a short one (29.03 then 17.56 ms; 35.84 then 13.93 ms), which looks like
+  bunched delivery or client or scheduler jitter. The cause is NOT established. request_p95_tpot_ms in
+  the file is the per-request figure.
 
 Checks of the open risks from the plan:
   1. cache_prompt: false IS honoured by this server (observed.server.cache_check): the second identical
@@ -63,12 +69,20 @@ Checks of the open risks from the plan:
      "content". The harness read only "content", so the first real attempt saw zero tokens and refused to
      write (exit 1, NaN). Fixed in this PR (harness/runtimes/llamacpp_runtime.py, test
      test_tokens_streamed_as_reasoning_content_are_counted, mutation-checked). Every streamed token is
-     decode work, so both fields are counted. The model spends the whole 128-token budget on its
-     reasoning for this prompt, so no "content" tokens arrive; the decode rate is the same either way.
+     decode work, so both fields are counted. Observed on a manual server (the first deltas of a 12-token
+     probe were all reasoning_content) and by the 128-token generations having no "content" deltas: the
+     model spends the whole budget on reasoning for this prompt. The JSON has no field saying so, so every
+     measured token here is a reasoning token. The decode rate is not expected to differ; not tested.
   3. Client versus the server's own timings (scripts/check_llamacpp_timings.py, same spawn flags, 1
      warm-up and 5 generations of 128 tokens, cache_n 0 each time): median client gap 23.713 ms against
-     median server predicted_per_token_ms 24.328 ms. They agree to 2.6 %; the server figure is a mean over
+     median server predicted_per_token_ms 24.328 ms. They agree to 2.6 % of the client figure; the server figure is a mean over
      all 128 predicted tokens including the first, the client figure a median that drops the first gap.
+     The script's own output (the script is not run in CI and its output is not a committed file):
+       client 23.713 | server 24.328 | cache_n 0 | 128 tokens   (generation 1)
+       client 23.543 | server 23.871 | cache_n 0 | 128 tokens   (generation 2)
+       client 23.676 | server 24.039 | cache_n 0 | 128 tokens   (generation 3)
+       client 23.744 | server 24.436 | cache_n 0 | 128 tokens   (generation 4)
+       client 24.408 | server 24.643 | cache_n 0 | 128 tokens   (generation 5)
   4. powermetrics, sudo-child signalling and powermetrics output buffering: NOT tested. No sudo was used
      (Sourav chose no sudo). Note for the next session that wants measured power: `sudo -v` run through
      the Claude Code `!` prefix does not give the assistant's shell a usable ticket (sudo -n true then

@@ -20,7 +20,7 @@ The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified 
 git-ignored). Besides the E4B weights, the only other download is the labelled mlx-community cross-check in `models/build/crosscheck-gemma-4-e4b-it-4bit` (5.2 GB, not a rung). 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
 
 Cost inputs (Sourav, 2026-12-18; he said they may be public): machine 272000 INR; electricity 7.70 to 9.29 INR/kWh from TERC Tariff
-Order FY 2026-27 page 189 (slab 2 or slab 4, plus FPPPAS 0.77); 91.9857 INR per USD (RBI/FBIL, 1 pm 16 Dec 2026). They are not in any
+Order FY 2026-27 page 189 (slab 2 or slab 4, plus FPPPAS 0.77; https://terc.tripura.gov.in/sites/default/files/documents/TERC%20Tariff%20Order%20for%20FY%202026-27.pdf); 91.9857 INR per USD (RBI/FBIL, 1 pm 16 Dec 2026; https://www.rbi.org.in/). S9 #32 curates `results/m6-32gb/`: replace or drop the spilled concurrency file there. They are not in any
 results file yet, because no measured or sourced wattage exists (see Gotchas). Open for Sourav (design §10): where, if anywhere, the
 deck is published (needed at S11).
 
@@ -57,8 +57,8 @@ historical comparison.
   reported `cache_n` 0 (`observed.server.cache_check` in the concurrency file). Re-check it if the llama.cpp build changes.
 - **S7 (concurrency, power, cost), read before S8 and S9.**
   - **The real concurrency result was not taken on a quiet machine.** `E4B-llamacpp-Q4_K_M-concurrency.json`: swap 22.8 GB in use, a VM
-    job running, pressure peaked at 2, `spilled: true`; `--require-quiet` passed because it checks none of that. Single stream 23.5 ms
-    TPOT (42.6 tok/s); 1, 2, 4, 8 users all within the 50 ms budget, aggregate 41 to 239 tok/s; `max_users_within_budget` 8 is
+    job running, pressure peaked at 2, `spilled: true`; `--require-quiet` passed because it checks pressure only at the start and checks neither swap, load nor other jobs. Single stream 23.5 ms
+    TPOT (42.6 tok/s; from an `-np 8` server on a spilled machine, NOT the E4B Q4_K_M headline); 1, 2, 4, 8 users all within the 50 ms budget, aggregate 41 to 239 tok/s; `max_users_within_budget` 8 is
     `limited_by: levels`, a lower bound. `results/s7-concurrency-run.txt` has the table and the caveats. S9 re-runs it quiet.
   - **llama-server 1.1.1 streams Gemma 4 as `reasoning_content` deltas**, not `content`; the runtime counts both (fixed in #27). A
     reader that counts only `content` sees zero tokens. The model spends all 128 tokens reasoning for the default prompt.

@@ -91,7 +91,13 @@ def test_the_real_llamacpp_concurrency_ramp_is_committed_and_complete():
     assert [lv["concurrency"] for lv in conc["levels"]] == [1, 2, 4, 8]
     for lv in conc["levels"]:
         assert lv["completed"] == lv["concurrency"] and lv["errors"] == 0 and lv["short"] == 0
+    assert data["env"]["runtime"] == "llama.cpp"
+    assert {r["quant_detail"] for r in data["runs"]} == {"Q4_K_M"}
+    assert conc["limited_by"] == "levels"  # 8 users is a lower bound, not the machine's limit
+    assert data["observed"]["memory"]["spilled"] is True  # results/s7-concurrency-run.txt says so
+    assert data["protocol"]["generated_tokens"] == [128] * 5
     assert data["observed"]["server"]["cache_check"]["bypassed"] is True
     assert data["observed"]["power"]["status"] == "off"
     assert data["observed"]["power"]["avg_watts"] is None
+    assert "watt" not in (data["env"]["power_source"] or "").lower()
     assert "cost_crossover" not in data["derived"]  # no measured or sourced wattage exists
