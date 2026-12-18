@@ -4,8 +4,12 @@ Read this first in every session, then the issues of your milestone (`docs/ROADM
 Update this file in your session's last PR.
 
 ## State
-**S6 complete; next: S7** (Concurrency, power, cost), first issue **#24** "Concurrency ramp".
-Issues #24-#27 are S7; the full list is in `docs/ROADMAP.md`.
+**S7 complete; next: S8** (Analysis + plots), first issue **#28** "when_local_wins verdict with golden files".
+Issues #28-#29 are S8; the full list is in `docs/ROADMAP.md`.
+
+Merged in S7: PR #87 (the S7 plan), PR #88 (#24: concurrency ramp, schema 1.3), PR #89 (#25: powermetrics parser and sampler, `--power`,
+schema 1.4), PR #90 (#26: cost crossover with user-supplied, sourced inputs, schema 1.5) and the PR that carries this file (#27: the first
+real llama.cpp concurrency run, `results/m6-32gb/E4B-llamacpp-Q4_K_M-concurrency.json`, and the `reasoning_content` fix).
 
 Merged in S6: PR #81 (the S6 plan, issue #80), PR #82 (#20: memory sampler, spill definition, schema 1.2), PR #83 (#21: bench
 orchestration test, golden, schema snapshot), PR #84 (#22: fake-runtime e2e in CI, `.[analysis,dev]` in `ci.yml`), and the PR
@@ -15,12 +19,14 @@ Earlier: S5 merged PRs #71-#79 (the ladder and the six real E4B rungs).
 The E4B weights are on Sourav's disk at `models/weights/E4B` (16.0 GB, verified against the hub's file list,
 git-ignored). Besides the E4B weights, the only other download is the labelled mlx-community cross-check in `models/build/crosscheck-gemma-4-e4b-it-4bit` (5.2 GB, not a rung). 12B, 26B-A4B and 31B are stretch goals (design §3) for after E4B is fully merged.
 
-Open for Sourav (design §10): machine price, currency and electricity rate for the cost verdict (blocks
-S7); where, if anywhere, the deck is published (needed at S11).
+Cost inputs (Sourav, 2026-12-18; he said they may be public): machine 272000 INR; electricity 7.70 to 9.29 INR/kWh from TERC Tariff
+Order FY 2026-27 page 189 (slab 2 or slab 4, plus FPPPAS 0.77); 91.9857 INR per USD (RBI/FBIL, 1 pm 16 Dec 2026). They are not in any
+results file yet, because no measured or sourced wattage exists (see Gotchas). Open for Sourav (design §10): where, if anywhere, the
+deck is published (needed at S11).
 
-What exists after S6: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
-strict, admins enforced, linear history, squash only); ruff clean; coverage floor 93 (both
-`fail_under` and `BASELINE_COVERAGE_FLOOR` are 93); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
+What exists after S7: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+strict, admins enforced, linear history, squash only); ruff clean; coverage floor 96 (both
+`fail_under` and `BASELINE_COVERAGE_FLOOR` are 96; 96.71% measured); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
 issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68, #70, #78, #80); the M6 reference machine everywhere, with M4 only as labelled
 historical comparison.
 
@@ -47,11 +53,29 @@ historical comparison.
   and no other llama-server (unknown counts as not quiet); `observed.conditions` records them for every run; other jobs (eval
   Pythons, VMs) are NOT detected. `python -m harness.compare a.json b.json` checks a repeat against the first file's stdev (files of different rung/runtime/version are refused). `bench` refuses to overwrite an existing result without `--force`; with an attached llama-server pass `--server-pid` or `--require-quiet` will count it as another server.
   `scripts/run_full_ladder.sh` now uses `results/m6-32gb/`, `--require-quiet` and a 60 s cooldown between rungs.
-- **llama.cpp TTFT:** requests now set `cache_prompt: false`, but nothing yet proves the server's prompt cache is bypassed (it also
-  has a host-memory cache). The first real GGUF run (S9) must read the server's `timings.cache_n` and record it.
+- **llama.cpp TTFT:** requests set `cache_prompt: false` and the S7 run proved it for llama-server 1.1.1: the second identical request
+  reported `cache_n` 0 (`observed.server.cache_check` in the concurrency file). Re-check it if the llama.cpp build changes.
+- **S7 (concurrency, power, cost), read before S8 and S9.**
+  - **The real concurrency result was not taken on a quiet machine.** `E4B-llamacpp-Q4_K_M-concurrency.json`: swap 22.8 GB in use, a VM
+    job running, pressure peaked at 2, `spilled: true`; `--require-quiet` passed because it checks none of that. Single stream 23.5 ms
+    TPOT (42.6 tok/s); 1, 2, 4, 8 users all within the 50 ms budget, aggregate 41 to 239 tok/s; `max_users_within_budget` 8 is
+    `limited_by: levels`, a lower bound. `results/s7-concurrency-run.txt` has the table and the caveats. S9 re-runs it quiet.
+  - **llama-server 1.1.1 streams Gemma 4 as `reasoning_content` deltas**, not `content`; the runtime counts both (fixed in #27). A
+    reader that counts only `content` sees zero tokens. The model spends all 128 tokens reasoning for the default prompt.
+  - **No power reading and no cost crossover exist in any committed file.** Sourav chose no sudo, and no wattage is sourced, so none
+    was assumed. A crossover needs `--power sudo` (measured) or a user-stated `--power-watts` (labelled assumed). The real powermetrics
+    output format, sudo-child signalling and pipe buffering are still untested.
+  - **sudo tickets are per terminal.** `! sudo -v` in the Claude Code prompt did not give the assistant's shell a ticket (`sudo -n true`
+    asked for a password). `--power sudo` would need the whole bench command run through `!` right after `sudo -v`, in one line.
+  - **Cost has no defaults** (#26): `--electricity-rate`, `--machine-cost`, `--currency` and a source for each are required; a non-USD
+    currency also needs `--units-per-usd` and its source; the `0.30` and `1999` defaults are gone, and a regression test bans them.
+    `harness.cost` and `make cost` take the same flags. A cost row is labelled "power measured" only when `power_source` starts with
+    "measured". On-die power is never called wall power (a regression test scans for it).
+  - **Schema 1.5** (1.3 ramp, 1.4 power, 1.5 cost provenance); committed files are never edited; `KNOWN_SCHEMAS` lists all four.
+  - **CI's macOS runners** sometimes cancel `test (macos-latest, ...)` after about 15 minutes with 0 steps run; re-run only the failed
+    jobs, never bypass the check.
 - **Left standing from the S6 reviews:** the roofline's KV term uses one token and ignores E4B's sliding window and shared-KV
-  layers; `context_len` is the configured value; the concurrency ramp's rounding and thread-safety; `PowerSampler` without sudo;
-  unsourced cost defaults (S7); `spill_context_length` is dead code; `analysis.plots` has no schema check; a probe hanging past the
+  layers; `context_len` is the configured value; the concurrency ramp's rounding and thread-safety; `spill_context_length` is dead code; `analysis.plots` has no schema check; a probe hanging past the
   sampler's 2 s join could block exit.
 - **The ladder (S5).** All six E4B rungs exist in `models/build/` (git-ignored): `E4B-mlx-bf16` 14.96 GB, `E4B-mlx-int8` 7.96 GB,
   `E4B-mlx-int4` 4.23 GB, `E4B-F16.gguf` 15.05 GB, `E4B-Q8_0.gguf` 8.00 GB, `E4B-Q4_K_M.gguf` 5.33 GB (measured, `results/s5-e4b-rungs.txt`).
@@ -92,8 +116,8 @@ historical comparison.
   tests/integration/test_mlx_runtime_real.py`) loaded the raw E4B checkpoint and generated 8 tokens
   (a pass/fail check; no speed figure recorded); S5 #14 decided how the rungs are produced (ADR 0001).
 - **Makefile variable is `GGUF`** (`make serve-gguf GGUF=<file.gguf>`); the runtime's error hint now says so.
-- **Not covered, left for later:** `LlamaCppRuntime` spawn path with a real binary; a real llama.cpp `bench`/concurrency run (S9);
-  concurrency ramp against the stub with a real timing profile (S7); unknown `--runtime` names still fall through to MLX.
+- **Not covered, left for later:** the full llama.cpp ladder on a quiet machine (S9; S7 ran one rung, Q4_K_M); unknown `--runtime` names
+  still fall through to MLX.
 - **CI regression tests assume exactly two workflows** (`ci.yml`, `secrets.yml`) and eight required checks. A new workflow
   (S11 deck, S12 book, S16 release) must update `tests/regression/test_ci_workflows.py`, and must not add required checks that
   can never report. CI now installs `.[analysis,dev]` (S6 #22), so plot tests can run there.
@@ -147,7 +171,8 @@ historical comparison.
   patterns GitHub partners with; run gitleaks locally before pushing). Credit link to the upstream starter:
   `VizuaraAI/capstone-gemma-4-local`; when retargeting `website/index.html`, keep one working credit link.
 - **Python 3.12 only locally** (`uv`), system Python 3.15 is not used. No `mlx` extra on CI.
-- **`powermetrics` needs sudo**; whether to run one measurement is decided in S7.
+- **`powermetrics` needs sudo.** S7 decided it is opt-in (`--power sudo` runs `sudo -n powermetrics`; Python and the results file stay
+  non-root) and ASK Sourav before using it. It has not been run on real hardware yet.
 - The four `quantize/*` CLIs' `--help` usage lines now wrap over two lines (docstring edit, no behavior change).
 - **Coverage:** CI runs `pytest --cov`; plain `pytest` does not enforce the floor. `-m` on the command
   line replaces the default `not hardware`, so never run `pytest -m e2e` in CI (use `-m "e2e and not hardware"`).
