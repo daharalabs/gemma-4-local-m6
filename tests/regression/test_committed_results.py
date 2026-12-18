@@ -119,3 +119,19 @@ def test_the_verdict_runs_on_every_committed_result_and_leads_with_its_limits(pa
         assert "on-die CPU+GPU+ANE power" in text
     else:
         assert "$" not in text
+
+
+def test_the_plots_run_on_every_committed_result(tmp_path):
+    """Structural only, so it still holds when S9 replaces the files: every committed file is a
+    schema the plots know, the glob plots, and a spilled file is not drawn as clean."""
+    pytest.importorskip("matplotlib")
+    from analysis import plots
+
+    loaded = plots._load([str(p) for p in FILES])
+    assert len(loaded) == len(FILES)
+    assert plots.main([str(DIR / "*.json"), "--out-dir", str(tmp_path)]) == 0
+    assert (tmp_path / "tpot_by_quant.png").is_file()
+    by_file = {r["file"]: r for r in plots.tpot_series(loaded)}
+    for path in FILES:
+        spilled = json.loads(path.read_text())["observed"]["memory"].get("spilled")
+        assert by_file[path.stem]["spilled"] is spilled

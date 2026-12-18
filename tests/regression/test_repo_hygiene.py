@@ -15,7 +15,7 @@ PYPROJECT = ROOT / "pyproject.toml"
 
 # The coverage floor only ever ratchets up. Raise this constant in the same PR that raises
 # `fail_under`; lowering either one fails this test.
-BASELINE_COVERAGE_FLOOR = 96
+BASELINE_COVERAGE_FLOOR = 97
 
 
 def _pyproject() -> dict:

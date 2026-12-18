@@ -1,0 +1,74 @@
+{
+  "_fixture": "TEST INPUT series, not a measurement",
+  "tpot": [
+    {
+      "file": "unknown_failed_ramp",
+      "runtime": "llama.cpp",
+      "spilled": null,
+      "synthetic": true,
+      "parallel_slots": 4,
+      "rung": "E4B Q8_0",
+      "label": "E4B Q8_0 / llama.cpp / unknown_failed_ramp",
+      "tpot_ms": 33.0,
+      "stdev": 0.5
+    }
+  ],
+  "tps_ceiling": [
+    {
+      "file": "unknown_failed_ramp",
+      "runtime": "llama.cpp",
+      "spilled": null,
+      "synthetic": true,
+      "parallel_slots": 4,
+      "rung": "E4B Q8_0",
+      "label": "E4B Q8_0 / llama.cpp / unknown_failed_ramp",
+      "measured": 30.0,
+      "stdev": 0.6,
+      "ceiling": 30.2,
+      "position": "within",
+      "reaches_ceiling": true
+    }
+  ],
+  "concurrency": [
+    {
+      "file": "unknown_failed_ramp",
+      "runtime": "llama.cpp",
+      "spilled": null,
+      "synthetic": true,
+      "parallel_slots": 4,
+      "label": "llama.cpp / unknown_failed_ramp",
+      "budget_ms": 50.0,
+      "limited_by": "budget",
+      "levels": [
+        {
+          "users": 1,
+          "p95_tpot_ms": 36.0,
+          "aggregate_tokens_per_sec": 30.0,
+          "within_budget": true,
+          "completed": 1.0,
+          "errors": 0,
+          "short": 0
+        },
+        {
+          "users": 2,
+          "p95_tpot_ms": 40.0,
+          "aggregate_tokens_per_sec": 55.0,
+          "within_budget": true,
+          "completed": 2.0,
+          "errors": 0,
+          "short": 0
+        },
+        {
+          "users": 4,
+          "p95_tpot_ms": null,
+          "aggregate_tokens_per_sec": null,
+          "within_budget": false,
+          "completed": 2.0,
+          "errors": 2.0,
+          "short": 0
+        }
+      ]
+    }
+  ],
+  "cost": null
+}

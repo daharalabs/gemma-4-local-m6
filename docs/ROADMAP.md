@@ -35,8 +35,8 @@ Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 | S7 Concurrency, power, cost | #25 | Power sampler and sudo decision | done, PR #89 |
 | S7 Concurrency, power, cost | #26 | Cost crossover with real inputs | done, PR #90 |
 | S7 Concurrency, power, cost | #27 | Real concurrency run | done, PR #91 |
-| S8 Analysis + plots | #28 | when_local_wins verdict with golden files | todo |
-| S8 Analysis + plots | #29 | Plots with golden checks | todo |
+| S8 Analysis + plots | #28 | when_local_wins verdict with golden files | done, PR #95 |
+| S8 Analysis + plots | #29 | Plots with golden checks | done, PR #96 |
 | S9 Full measured ladder | #30 | Full MLX ladder runs | todo |
 | S9 Full measured ladder | #31 | Full GGUF ladder runs | todo |
 | S9 Full measured ladder | #32 | Commit curated results/m6-32gb/ | todo |
