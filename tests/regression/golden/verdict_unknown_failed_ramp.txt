@@ -1,0 +1,29 @@
+When does local win — TEST INPUT machine on llama.cpp TEST INPUT
+Conditions at the start: pressure level 1, swap in use 1.5 GB, load average 0.8; other jobs (VMs, evaluations) are not detected.
+
+Read first
+  - There is no memory reading in this file: whether the run spilled is unknown.
+  - The 4 users level had failed or short requests: it is not clean.
+  - The measured rate is at the derived ceiling within its stdev.
+
+Latency
+  Measured TTFT 180.0 ms, TPOT 33.0 ms, 30.0 tok/s single stream.
+  On a short single-stream request there is no network round trip, so this is
+  the whole latency. An API adds its round trip on top of its own decode time.
+  These figures carry the caveats under Read first.
+  Held 2 concurrent users under the 50.0 ms/token budget; the next level had failed or short requests,
+  so no claim is made about what is above.
+
+Memory
+  (no memory reading in this file)
+
+Privacy
+  The prompt and the output never left the machine. That is an advantage of the
+  local path; we state it rather than convert it to a price.
+
+Cost
+  (no cost crossover in this file: it needs a power figure plus --electricity-rate,
+  --machine-cost, --currency and a source for each; there are no defaults.)
+
+Efficiency
+  Measured 30.0 tok/s is at the 30.2 tok/s derived ceiling within its stdev [TEST INPUT weights only].

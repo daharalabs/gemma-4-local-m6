@@ -1,0 +1,124 @@
+{
+  "_fixture": "TEST INPUT: hand-written fixture for golden tests, not a measurement",
+  "schema_version": "1.5",
+  "env": {
+    "chip": "TEST INPUT machine",
+    "runtime": "llama.cpp",
+    "runtime_version": "TEST INPUT"
+  },
+  "runs": [
+    {
+      "metric": "ttft_ms",
+      "value": 180.0,
+      "stdev": 1.0,
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q8_0"
+    },
+    {
+      "metric": "tpot_ms",
+      "value": 33.0,
+      "stdev": 0.5,
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q8_0"
+    },
+    {
+      "metric": "tokens_per_sec",
+      "value": 30.0,
+      "stdev": 0.6,
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q8_0"
+    },
+    {
+      "metric": "max_concurrent_users",
+      "value": 2.0,
+      "label": "TEST INPUT",
+      "model": "E4B",
+      "quant_detail": "Q8_0"
+    }
+  ],
+  "derived": {
+    "roofline": {
+      "tokens_per_sec_ceiling": 30.2,
+      "basis": "TEST INPUT weights only"
+    },
+    "concurrency": {
+      "budget_ms_per_token": 50.0,
+      "max_users_within_budget": 2,
+      "limited_by": "budget",
+      "parallel_slots": 4,
+      "skipped_levels": [],
+      "levels": [
+        {
+          "concurrency": 1,
+          "completed": 1,
+          "errors": 0,
+          "short": 0,
+          "error_types": {},
+          "p50_tpot_ms": 32.0,
+          "p95_tpot_ms": 36.0,
+          "request_p95_tpot_ms": 32.0,
+          "ttft_p50_ms": 180.0,
+          "ttft_p95_ms": 180.0,
+          "wall_s": 3.0,
+          "aggregate_tokens_per_sec": 30.0,
+          "within_budget": true
+        },
+        {
+          "concurrency": 2,
+          "completed": 2,
+          "errors": 0,
+          "short": 0,
+          "error_types": {},
+          "p50_tpot_ms": 32.0,
+          "p95_tpot_ms": 40.0,
+          "request_p95_tpot_ms": 32.0,
+          "ttft_p50_ms": 180.0,
+          "ttft_p95_ms": 180.0,
+          "wall_s": 3.0,
+          "aggregate_tokens_per_sec": 55.0,
+          "within_budget": true
+        },
+        {
+          "concurrency": 4,
+          "completed": 2,
+          "errors": 2,
+          "short": 0,
+          "error_types": {},
+          "p50_tpot_ms": 32.0,
+          "p95_tpot_ms": null,
+          "request_p95_tpot_ms": 32.0,
+          "ttft_p50_ms": 180.0,
+          "ttft_p95_ms": 180.0,
+          "wall_s": 3.0,
+          "aggregate_tokens_per_sec": null,
+          "within_budget": false
+        }
+      ],
+      "label": "TEST INPUT"
+    }
+  },
+  "observed": {
+    "label": "TEST INPUT",
+    "conditions": {
+      "ac_power": true,
+      "low_power_mode": false,
+      "pressure_level": 1,
+      "swap_used_gb": 1.5,
+      "load_average_1m": 0.8,
+      "other_llama_servers": 0
+    },
+    "server": {
+      "cache_check": {
+        "first_cache_n": 0,
+        "second_cache_n": 0,
+        "second_prompt_n": 33,
+        "bypassed": true
+      },
+      "parallel_slots": 4,
+      "parallel_slots_source": "spawned"
+    }
+  }
+}

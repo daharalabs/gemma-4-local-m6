@@ -27,7 +27,7 @@ Order FY 2026-27 page 189 (slab 2 or slab 4, plus FPPPAS 0.77; https://terc.trip
 results file yet, because no measured or sourced wattage exists (see Gotchas). Open for Sourav (design §10): where, if anywhere, the
 deck is published (needed at S11).
 
-What exists after S7: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
+What exists after S8: public repo `sourav-dhar/gemma-4-local-m6`; protected `main` (8 required checks,
 strict, admins enforced, linear history, squash only); ruff clean; coverage floor 97 (both
 `fail_under` and `BASELINE_COVERAGE_FLOOR` are 97; 97.08% measured); CI (lint, 2x2 test matrix, secrets, links, PR title); all 44 milestone
 issues (#1-#44) plus #48 and the extras (#54, #56, #61, #64, #68, #70, #78, #80); the M6 reference machine everywhere, with M4 only as labelled
@@ -76,10 +76,14 @@ historical comparison.
     crossover is checked against `observed.power.status`. With no committed power or cost figure, the real-data verdict says "no cost
     crossover" and prints no dollar figure.
   - **Plots** draw from `tpot_series`, `tps_ceiling_series`, `concurrency_series`, `cost_series` (plain data, tested and pinned; PNG
-    pixels never are). A bar carries runtime, file stem, `spilled` (hatched when true or unknown), slot count and a synthetic mark; a
-    file with an unknown schema is skipped with a message; a fourth chart `concurrency.png` exists (aggregate tok/s and p95 against
-    the budget, "at least N users" for a lower bound). `make plots` over the three committed files draws two spilled/unknown-spill
-    bars per rung; do not quote them as a headline.
+    pixels never are). Every row carries the file tag (the stem; a second file with the same stem is `#2`, and one file reached by two
+    globs is read once), runtime, `spilled` (true, false or null), slot count and a synthetic mark. A bar is hatched when the run
+    spilled or its spill is unknown and labelled with runtime, file and slots; the cost and concurrency charts carry the same
+    "not a headline" caution, and the cost chart says the power is on-die, not wall power. A file with an unknown schema or unreadable
+    JSON is skipped with a message and the rest still plot. A fourth chart, `concurrency.png`, shows aggregate tok/s and pooled p95
+    against the budget (a lower-bound ramp is titled "at least the largest level run"; a failed level is marked).
+    `make plots` (output in the git-ignored `analysis/`) over the three committed files draws three bars, one per file: the original
+    int4 run, its repeat and the llama.cpp Q4_K_M ramp file, all `spilled: true`; do not quote them as a headline.
   - **Not done in S8, left standing:** the real-data cost verdict needs a measured (`--power sudo` through the `!` prefix) or user-stated
     wattage; nothing was run on hardware in S8. The roofline's 4.0 GB basis is unchanged.
 - **S7 (concurrency, power, cost), read before S8 and S9.**

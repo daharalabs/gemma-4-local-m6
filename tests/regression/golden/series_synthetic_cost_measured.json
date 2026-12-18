@@ -7,6 +7,7 @@
       "spilled": false,
       "synthetic": true,
       "parallel_slots": null,
+      "rung": "E4B int4",
       "label": "E4B int4 / mlx-lm / synthetic_cost_measured",
       "tpot_ms": 33.0,
       "stdev": 0.5
@@ -19,11 +20,13 @@
       "spilled": false,
       "synthetic": true,
       "parallel_slots": null,
+      "rung": "E4B int4",
       "label": "E4B int4 / mlx-lm / synthetic_cost_measured",
       "measured": 30.0,
       "stdev": 0.2,
       "ceiling": 60.0,
-      "position": "below"
+      "position": "below",
+      "reaches_ceiling": false
     }
   ],
   "concurrency": [],

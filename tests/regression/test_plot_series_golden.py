@@ -20,7 +20,10 @@ pytest.importorskip("matplotlib")
 from analysis import plots  # noqa: E402
 
 GOLDEN = Path(__file__).parent / "golden"
-NAMES = ("spilled_mlx", "concurrency_levels", "synthetic_cost_assumed", "synthetic_cost_measured")
+NAMES = (
+    "spilled_mlx", "concurrency_levels", "synthetic_cost_assumed", "synthetic_cost_measured",
+    "unknown_failed_ramp",
+)
 
 
 def _series(name: str) -> dict:
@@ -59,12 +62,14 @@ def test_every_series_golden_is_marked_as_test_input_and_synthetic(name):
     assert rows and all(r["synthetic"] is True for r in rows)
 
 
-def test_the_goldens_cover_spilled_clean_and_unknown_and_each_ceiling_position():
-    allrows = [r for n in NAMES for r in _series(n)["tpot"]]
-    assert {r["spilled"] for r in allrows} >= {True, False}
+def test_the_goldens_cover_every_spill_state_every_ceiling_position_a_ramp_and_a_failed_level():
+    rows = [r for n in NAMES for r in _series(n)["tpot"]]
+    assert {r["spilled"] for r in rows} == {True, False, None}
     positions = {r["position"] for n in NAMES for r in _series(n)["tps_ceiling"]}
-    assert "above" in positions and len(positions) >= 2
-    assert any(_series(n)["concurrency"] for n in NAMES) and any(_series(n)["cost"] for n in NAMES)
+    assert positions >= {"above", "within", "below"}
+    ramps = [lv for n in NAMES for row in _series(n)["concurrency"] for lv in row["levels"]]
+    assert any(lv["errors"] and lv["p95_tpot_ms"] is None for lv in ramps)
+    assert any(_series(n)["cost"] for n in NAMES)
 
 
 def test_the_series_goldens_carry_no_machine_specific_path():

@@ -28,11 +28,18 @@ import glob
 import json
 import os
 import sys
+import textwrap
 from pathlib import Path
 
 import matplotlib
 
-from analysis.when_local_wins import KNOWN_SCHEMAS, _d, _num, ceiling_position
+from analysis.when_local_wins import (
+    KNOWN_SCHEMAS,
+    _d,
+    _num,
+    ceiling_position,
+    reaches_ceiling,
+)
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -44,7 +51,13 @@ def _load(paths: list[str]) -> list[dict]:
     for p in paths:
         files.extend(sorted(glob.glob(p)))
     data = []
+    seen: set[str] = set()
+    tags: dict[str, int] = {}
     for f in files:
+        resolved = str(Path(f).resolve())
+        if resolved in seen:  # the same file reached by two patterns is one file, not two rungs
+            continue
+        seen.add(resolved)
         try:
             with open(f) as fh:
                 d = json.load(fh)
@@ -60,6 +73,9 @@ def _load(paths: list[str]) -> list[dict]:
             )
             continue
         d["_path"] = f
+        stem = Path(f).stem
+        tags[stem] = tags.get(stem, 0) + 1  # two different files with one stem stay distinct
+        d["_tag"] = stem if tags[stem] == 1 else f"{stem}#{tags[stem]}"
         data.append(d)
     return data
 
@@ -89,7 +105,7 @@ def _spilled(d: dict):
 def _slots(d: dict):
     ramp = _d(_d(d.get("derived")).get("concurrency"))
     server = _d(_d(d.get("observed")).get("server"))
-    slots = _num(ramp.get("parallel_slots")) or _num(server.get("parallel_slots"))
+    slots = _pos(ramp.get("parallel_slots")) or _pos(server.get("parallel_slots"))
     return int(slots) if slots else None
 
 
@@ -97,12 +113,23 @@ def _common(d: dict) -> dict:
     """The fields every series row carries. The file tag is the stem of the path it was loaded
     from (a file not read through ``_load`` has none, so a tag never depends on a directory)."""
     return {
-        "file": Path(str(d.get("_path", ""))).stem,
+        "file": d.get("_tag") or Path(str(d.get("_path", ""))).stem,
         "runtime": _d(d.get("env")).get("runtime"),
         "spilled": _spilled(d),
         "synthetic": _is_synthetic(d),
         "parallel_slots": _slots(d),
     }
+
+
+def _pos(value):
+    """A finite number above zero, else None (a negative or zero value in a file is not drawn)."""
+    number = _num(value)
+    return number if number is not None and number > 0 else None
+
+
+def _nonneg(value):
+    number = _num(value)
+    return number if number is not None and number >= 0 else None
 
 
 def _rung(run: dict | None) -> str:
@@ -120,9 +147,10 @@ def tpot_series(data: list[dict]) -> list[dict]:
         row = _common(d)
         rows.append({
             **row,
+            "rung": _rung(run),
             "label": f"{_rung(run)} / {row['runtime']} / {row['file']}",
             "tpot_ms": value,
-            "stdev": _num(run.get("stdev")),
+            "stdev": _nonneg(run.get("stdev")),
         })
     return rows
 
@@ -132,18 +160,20 @@ def tps_ceiling_series(data: list[dict]) -> list[dict]:
     for d in data:
         run = _run(d, "tokens_per_sec")
         measured = _num((run or {}).get("value"))
-        ceiling = _num(_d(_d(d.get("derived")).get("roofline")).get("tokens_per_sec_ceiling"))
+        ceiling = _pos(_d(_d(d.get("derived")).get("roofline")).get("tokens_per_sec_ceiling"))
         if measured is None or not ceiling:
             continue  # no ceiling to draw: skip this file rather than plot a None
-        stdev = _num(run.get("stdev"))
+        stdev = _nonneg(run.get("stdev"))
         row = _common(d)
         rows.append({
             **row,
+            "rung": _rung(run),
             "label": f"{_rung(run)} / {row['runtime']} / {row['file']}",
             "measured": measured,
             "stdev": stdev,
             "ceiling": ceiling,
             "position": ceiling_position(measured, stdev, ceiling),
+            "reaches_ceiling": reaches_ceiling(measured, stdev, ceiling),
         })
     return rows
 
@@ -186,8 +216,8 @@ def cost_series(data: list[dict]) -> dict | None:
         cost = _d(_d(d.get("derived")).get("cost_crossover"))
         if not cost:
             continue
-        machine = _num(_d(cost.get("inputs")).get("machine_cost_usd"))
-        local = _num(cost.get("local_usd_per_1m_output_tokens"))
+        machine = _nonneg(_d(cost.get("inputs")).get("machine_cost_usd"))
+        local = _nonneg(cost.get("local_usd_per_1m_output_tokens"))
         if machine is None or local is None:
             missing = "inputs.machine_cost_usd" if machine is None else "local_usd_per_1m"
             print(
@@ -198,13 +228,13 @@ def cost_series(data: list[dict]) -> dict | None:
         rows = []
         for row in cost.get("vs_api") if isinstance(cost.get("vs_api"), list) else []:
             row = _d(row)
-            price = _num(row.get("api_output_usd_per_1m"))
+            price = _nonneg(row.get("api_output_usd_per_1m"))
             if row.get("api_name") is None or price is None:
                 continue
             rows.append({
                 "api_name": row["api_name"],
                 "api_output_usd_per_1m": price,
-                "breakeven_output_tokens": _num(row.get("breakeven_output_tokens")),
+                "breakeven_output_tokens": _pos(row.get("breakeven_output_tokens")),
             })
         return {
             **_common(d),
@@ -222,7 +252,7 @@ def _marks(row: dict) -> str:
         marks.append("spilled")
     elif row.get("spilled") is None:
         marks.append("spill unknown")
-    if row.get("parallel_slots"):
+    if (row.get("parallel_slots") or 0) > 1:  # a multi-slot server: not a single-stream headline
         marks.append(f"{row['parallel_slots']} slots")
     if row.get("synthetic"):
         marks.append("synthetic")
@@ -230,8 +260,7 @@ def _marks(row: dict) -> str:
 
 
 def _bar_label(row: dict) -> str:
-    rung, runtime, file = (row["label"].split(" / ") + ["", ""])[:3]
-    return f"{rung}\n{runtime}, {file}{_marks(row)}"
+    return f"{row['rung']}\n{row['runtime']}, {row['file']}{_marks(row)}"
 
 
 def _hatch(bars, rows: list[dict]) -> None:
@@ -242,10 +271,15 @@ def _hatch(bars, rows: list[dict]) -> None:
             bar.set_hatch("..")
 
 
-def _caution(rows: list[dict]) -> str:
+def _caution(rows: list[dict], hatched: bool = True) -> str:
     if any(r.get("spilled") is not False for r in rows):
-        return "\nhatched = the run spilled or its spill is unknown: not a headline"
+        what = "hatched = the run" if hatched else "a run"
+        return f"\n{what} spilled or its spill is unknown: not a headline"
     return ""
+
+
+def _width(rows: list[dict]) -> float:
+    return max(7.0, 3.0 * len(rows))
 
 
 def plot_tpot_by_quant(data: list[dict], out_path: str) -> str | None:
@@ -253,12 +287,14 @@ def plot_tpot_by_quant(data: list[dict], out_path: str) -> str | None:
     if not rows:
         return None
     synthetic = any(r["synthetic"] for r in rows)
-    fig, ax = plt.subplots(figsize=(max(7, 2.2 * len(rows)), 4.6))
+    fig, ax = plt.subplots(figsize=(_width(rows), 5.2))
     bars = ax.bar(
-        [_bar_label(r) for r in rows], [r["tpot_ms"] for r in rows],
+        range(len(rows)), [r["tpot_ms"] for r in rows],
         yerr=[r["stdev"] or 0.0 for r in rows], capsize=4, color="#4C72B0",
     )
     _hatch(bars, rows)
+    ax.set_xticks(range(len(rows)))
+    ax.set_xticklabels([_bar_label(r) for r in rows], rotation=20, ha="right", fontsize=8)
     ax.set_ylabel(
         "ms / output token (lower is better)" if synthetic
         else "ms / output token (measured, lower is better)"
@@ -281,18 +317,22 @@ def plot_tps_vs_ceiling(data: list[dict], out_path: str) -> str | None:
         return None
     x = list(range(len(rows)))
     synthetic = any(r["synthetic"] for r in rows)
-    fig, ax = plt.subplots(figsize=(max(7, 2.2 * len(rows)), 4.6))
+    fig, ax = plt.subplots(figsize=(_width(rows), 5.6))
     ax.bar([i - 0.2 for i in x], [r["ceiling"] for r in rows], width=0.4,
            label="roofline ceiling (derived)", color="#C0C0C0")
     bars = ax.bar([i + 0.2 for i in x], [r["measured"] for r in rows], width=0.4,
                   yerr=[r["stdev"] or 0.0 for r in rows], capsize=3, label="measured",
                   color="#55A868")
     _hatch(bars, rows)
+    ax.margins(y=0.3)  # room for the legend and the annotations under the title
     for i, row in zip(x, rows, strict=True):
-        if row["position"] in ("above", "within"):
-            ax.annotate("at/above the ceiling:\nits inputs do not describe the run"
-                        if row["position"] == "above" else "at the ceiling\nwithin its stdev",
-                        (i + 0.2, row["measured"]), ha="center", va="bottom", fontsize=7)
+        if row["reaches_ceiling"]:
+            ax.annotate(
+                "above the ceiling:\nits inputs do not describe the run"
+                if row["position"] == "above" else "at the ceiling\nwithin its stdev",
+                (i + 0.2, row["measured"]), xytext=(0, 14), textcoords="offset points",
+                ha="center", va="bottom", fontsize=7,
+            )
     ax.set_xticks(x)
     ax.set_xticklabels([_bar_label(r) for r in rows], rotation=20, ha="right", fontsize=8)
     ax.set_ylabel("tokens / sec")
@@ -302,7 +342,7 @@ def plot_tps_vs_ceiling(data: list[dict], out_path: str) -> str | None:
         + _caution(rows),
         fontsize=10,
     )
-    ax.legend()
+    ax.legend(loc="upper left", fontsize=8)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -319,9 +359,9 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
                  if r["breakeven_output_tokens"]), default=0) or 100_000_000
     xs = [max_n * i / 100 for i in range(101)]
 
-    fig, ax = plt.subplots(figsize=(7, 4.5))
+    fig, ax = plt.subplots(figsize=(7.5, 5.2))
     ax.plot([x / 1e6 for x in xs], [machine + n * local_per_token for n in xs],
-            label="local (machine + electricity)", color="#55A868", lw=2)
+            label="local (machine + electricity)", color="black", lw=2.5)
     for row in cost["vs_api"]:
         api_per_token = row["api_output_usd_per_1m"] / 1_000_000
         ax.plot([x / 1e6 for x in xs], [n * api_per_token for n in xs], lw=1.2,
@@ -333,7 +373,12 @@ def plot_cost_crossover(data: list[dict], out_path: str) -> str | None:
     note = f"power: {cost['power_source']}; source file: {cost['file'] or '?'}"
     if cost["synthetic"]:
         note = "SYNTHETIC (fake runtime or test input); " + note
-    ax.set_title(f"Cost crossover: local vs API (dotted = break-even)\n{note}", fontsize=10)
+    ax.set_title(
+        f"Cost crossover: local vs API (dotted = break-even)\n{note}\n"
+        "power is on-die CPU+GPU+ANE, not wall power: the electricity cost is understated"
+        + _caution([cost], hatched=False),
+        fontsize=9,
+    )
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
@@ -345,8 +390,8 @@ def plot_concurrency(data: list[dict], out_path: str) -> str | None:
     rows = concurrency_series(data)
     if not rows:
         return None
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(7, 6.5), sharex=True)
-    budget = None
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(7.5, 7), sharex=True)
+    budgets: set[float] = set()
     for row in rows:
         users = [lv["users"] for lv in row["levels"]]
         name = row["label"] + _marks(row).replace("\n", " ")
@@ -360,18 +405,20 @@ def plot_concurrency(data: list[dict], out_path: str) -> str | None:
             if lv["errors"] or lv["short"] or lv["p95_tpot_ms"] is None:
                 top.annotate("failed or short", (lv["users"], lv["aggregate_tokens_per_sec"] or 0),
                              fontsize=7, color="#C44E52")
-        budget = budget or row["budget_ms"]
-    if budget:
+        if row["budget_ms"]:
+            budgets.add(row["budget_ms"])
+    for budget in sorted(budgets):
         bottom.axhline(budget, color="#C44E52", ls="--", lw=1, label=f"budget {budget:g} ms")
     top.set_ylabel("aggregate tokens / sec")
     bottom.set_ylabel("p95 ms / token (pooled gaps)")
     bottom.set_xlabel("concurrent users")
-    lower_bound = any(r["limited_by"] in ("levels", "slots") for r in rows)
-    synthetic = any(r["synthetic"] for r in rows)
-    title = "Concurrency ramp" + (" - SYNTHETIC" if synthetic else "")
-    if lower_bound:
-        title += "\nthe budget never broke: the user count is at least the largest level"
-    top.set_title(title + _caution(rows), fontsize=10)
+    bounded = [r["file"] for r in rows if r["limited_by"] in ("levels", "slots")]
+    title = "Concurrency ramp" + (" - SYNTHETIC" if any(r["synthetic"] for r in rows) else "")
+    if bounded:
+        title += "\n" + textwrap.fill(
+            f"the budget never broke for {', '.join(bounded)}: the user count is at least "
+            "the largest level run", width=60)
+    top.set_title(title + _caution(rows, hatched=False), fontsize=10)
     top.legend(fontsize=7)
     bottom.legend(fontsize=7)
     fig.tight_layout()

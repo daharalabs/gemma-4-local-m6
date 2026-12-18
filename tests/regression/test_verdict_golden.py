@@ -19,7 +19,10 @@ import pytest
 from analysis.when_local_wins import verdict
 
 GOLDEN = Path(__file__).parent / "golden"
-NAMES = ("spilled_mlx", "concurrency_levels", "synthetic_cost_assumed", "synthetic_cost_measured")
+NAMES = (
+    "spilled_mlx", "concurrency_levels", "synthetic_cost_assumed", "synthetic_cost_measured",
+    "unknown_failed_ramp",
+)
 
 
 def _input(name: str) -> dict:

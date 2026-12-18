@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("matplotlib")
 
 from analysis import plots  # noqa: E402
+
+
+_REAL_CLOSE = plots.plt.close  # tests below replace plt.close to capture figures
+
+
+@pytest.fixture(autouse=True)
+def _close_all_figures():
+    yield
+    _REAL_CLOSE("all")
 
 
 def _file(tmp_path, name="r.json", runtime="mlx-lm", ceiling=100.0, cost=True):
@@ -91,9 +101,9 @@ def test_a_real_file_is_not_marked_synthetic_and_the_cost_plot_names_the_power_s
 ):
     figures = _capture_figures(monkeypatch)
     path = _file(tmp_path)
-    data = json.loads(open(path).read())
+    data = json.loads(Path(path).read_text())
     data["derived"]["cost_crossover"]["power_source"] = "assumed via --power-watts (not measured)"
-    open(path, "w").write(json.dumps(data))
+    Path(path).write_text(json.dumps(data))
     assert plots.main([path, "--out-dir", str(tmp_path / "o")]) == 0
     titles = [f.axes[0].get_title() for f in figures]
     assert not any("SYNTHETIC" in t for t in titles)
@@ -103,7 +113,7 @@ def test_a_real_file_is_not_marked_synthetic_and_the_cost_plot_names_the_power_s
 
 def _ramp_file(tmp_path, name="ramp.json", limited_by="levels", spilled=False, errors=0,
                p95=30.0, slots=8, runtime="llama.cpp"):
-    data = json.loads(open(_file(tmp_path, name=name, runtime=runtime)).read())
+    data = json.loads(Path(_file(tmp_path, name=name, runtime=runtime)).read_text())
     data["observed"] = {"memory": {"spilled": spilled}}
     data["derived"]["concurrency"] = {
         "budget_ms_per_token": 50.0, "limited_by": limited_by, "parallel_slots": slots,
@@ -162,9 +172,9 @@ def test_two_files_of_the_same_rung_stay_two_bars_with_distinct_tags(tmp_path):
 
 def test_a_crossover_without_machine_cost_is_a_message_not_a_keyerror(tmp_path, capsys):
     path = _file(tmp_path)
-    data = json.loads(open(path).read())
+    data = json.loads(Path(path).read_text())
     del data["derived"]["cost_crossover"]["inputs"]["machine_cost_usd"]
-    open(path, "w").write(json.dumps(data))
+    Path(path).write_text(json.dumps(data))
     loaded = plots._load([path])
     assert plots.cost_series(loaded) is None
     assert plots.plot_cost_crossover(loaded, str(tmp_path / "c.png")) is None
@@ -172,7 +182,7 @@ def test_a_crossover_without_machine_cost_is_a_message_not_a_keyerror(tmp_path, 
 
 
 def test_the_cost_series_names_its_source_file_and_skips_a_broken_one_for_the_next(tmp_path):
-    broken = json.loads(open(_file(tmp_path, name="a.json")).read())
+    broken = json.loads(Path(_file(tmp_path, name="a.json")).read_text())
     del broken["derived"]["cost_crossover"]["local_usd_per_1m_output_tokens"]
     (tmp_path / "a.json").write_text(json.dumps(broken))
     _file(tmp_path, name="b.json")
@@ -214,9 +224,9 @@ def test_a_lower_bound_ramp_says_at_least_in_its_title(tmp_path, monkeypatch):
 
 def test_a_ceiling_reached_is_flagged_and_not_drawn_as_a_fraction(tmp_path):
     path = _file(tmp_path)
-    data = json.loads(open(path).read())
+    data = json.loads(Path(path).read_text())
     data["runs"][1].update(value=100.5, stdev=0.1)
-    open(path, "w").write(json.dumps(data))
+    Path(path).write_text(json.dumps(data))
     (row,) = plots.tps_ceiling_series(plots._load([path]))
     assert row["position"] == "above" and row["measured"] == 100.5 and row["ceiling"] == 100.0
 
@@ -228,9 +238,9 @@ def test_a_multi_slot_run_is_marked_in_its_label(tmp_path):
 
 def test_a_test_input_fixture_is_synthetic_and_titled_so(tmp_path, monkeypatch):
     path = _file(tmp_path)
-    data = json.loads(open(path).read())
+    data = json.loads(Path(path).read_text())
     data["env"]["chip"] = "TEST INPUT machine"
-    open(path, "w").write(json.dumps(data))
+    Path(path).write_text(json.dumps(data))
     assert plots.tpot_series(plots._load([path]))[0]["synthetic"] is True
     figures = []
     monkeypatch.setattr(plots.plt, "close", lambda fig: figures.append(fig))
@@ -253,17 +263,17 @@ def test_a_hand_edited_file_with_wrong_typed_blocks_does_not_crash_the_series(tm
 
 def test_slots_come_from_the_server_block_when_there_is_no_ramp(tmp_path):
     path = _file(tmp_path, runtime="llama.cpp")
-    data = json.loads(open(path).read())
+    data = json.loads(Path(path).read_text())
     data["observed"] = {"server": {"parallel_slots": 4}}
-    open(path, "w").write(json.dumps(data))
+    Path(path).write_text(json.dumps(data))
     assert plots.tpot_series(plots._load([path]))[0]["parallel_slots"] == 4
 
 
 def test_a_level_outside_the_budget_is_kept_as_such(tmp_path):
     path = _ramp_file(tmp_path)
-    data = json.loads(open(path).read())
+    data = json.loads(Path(path).read_text())
     data["derived"]["concurrency"]["levels"][1]["within_budget"] = False
-    open(path, "w").write(json.dumps(data))
+    Path(path).write_text(json.dumps(data))
     levels = plots.concurrency_series(plots._load([path]))[0]["levels"]
     assert [lv["within_budget"] for lv in levels] == [True, False]
 
@@ -276,3 +286,116 @@ def test_spilled_and_unknown_bars_are_hatched_and_clean_ones_are_not(tmp_path, m
     plots.plot_tpot_by_quant(plots._load(paths), str(tmp_path / "t.png"))
     hatches = [bar.get_hatch() or "" for bar in figures[0].axes[0].patches]
     assert hatches == ["//", "", ".."]
+
+
+def _figures(monkeypatch):
+    figures = []
+    monkeypatch.setattr(plots.plt, "close", lambda fig: figures.append(fig))
+    return figures
+
+
+def _with_spill(path, spilled):
+    data = json.loads(Path(path).read_text())
+    data["observed"] = {"memory": {"spilled": spilled}} if spilled is not None else {}
+    data["env"]["chip"] = "Apple M6"
+    Path(path).write_text(json.dumps(data))
+    return path
+
+
+@pytest.mark.parametrize("spilled, marked", [(True, True), (None, True), (False, False)])
+def test_the_cost_chart_marks_a_spilled_or_unknown_run_and_says_the_power_is_on_die(
+    tmp_path, monkeypatch, spilled, marked
+):
+    figures = _figures(monkeypatch)
+    path = _with_spill(_file(tmp_path), spilled)
+    assert plots.plot_cost_crossover(plots._load([path]), str(tmp_path / "c.png"))
+    title = figures[0].axes[0].get_title()
+    assert ("not a headline" in title) is marked
+    assert "on-die CPU+GPU+ANE, not wall power" in title
+
+
+def test_the_concurrency_chart_marks_a_spilled_run_and_a_failed_level(tmp_path, monkeypatch):
+    figures = _figures(monkeypatch)
+    path = _ramp_file(tmp_path, spilled=True, errors=2, p95=None)
+    plots.plot_concurrency(plots._load([path]), str(tmp_path / "c.png"))
+    top = figures[0].axes[0]
+    assert "not a headline" in top.get_title() and "hatched" not in top.get_title()
+    assert any(t.get_text() == "failed or short" for t in top.texts)
+
+
+def test_a_model_or_runtime_with_a_slash_keeps_its_file_tag_in_the_label(tmp_path):
+    path = _file(tmp_path, name="x.json", runtime="a / b")
+    data = json.loads(Path(path).read_text())
+    data["runs"][0]["model"] = "E4B / it"
+    Path(path).write_text(json.dumps(data))
+    row = plots.tpot_series(plots._load([path]))[0]
+    label = plots._bar_label(row)
+    assert "E4B / it mlx-int4" in label and "a / b, x" in label
+
+
+def test_two_different_files_with_one_stem_get_distinct_tags_and_one_file_is_read_once(tmp_path):
+    for sub in ("b", "c"):
+        (tmp_path / sub).mkdir()
+        _file(tmp_path / sub, name="same.json")
+    loaded = plots._load([str(tmp_path / "b" / "same.json"), str(tmp_path / "c" / "same.json")])
+    assert [r["file"] for r in plots.tpot_series(loaded)] == ["same", "same#2"]
+    twice = plots._load([str(tmp_path / "b" / "same.json"), str(tmp_path / "b" / "*.json")])
+    assert len(twice) == 1
+
+
+def test_negative_values_in_a_hand_edited_file_are_not_drawn_and_do_not_crash(tmp_path):
+    path = _ramp_file(tmp_path)
+    data = json.loads(Path(path).read_text())
+    data["runs"][0]["stdev"] = -1.0
+    data["runs"][1]["stdev"] = -1.0
+    data["derived"]["roofline"]["tokens_per_sec_ceiling"] = -5.0
+    data["derived"]["concurrency"]["parallel_slots"] = -2
+    data["derived"]["cost_crossover"]["inputs"]["machine_cost_usd"] = -1.0
+    Path(path).write_text(json.dumps(data))
+    loaded = plots._load([path])
+    assert plots.tpot_series(loaded)[0]["stdev"] is None
+    assert plots.tps_ceiling_series(loaded) == [] and plots.cost_series(loaded) is None
+    assert plots.tpot_series(loaded)[0]["parallel_slots"] is None
+    assert plots.main([path, "--out-dir", str(tmp_path / "o")]) == 0
+
+
+def test_one_slot_is_not_marked_as_a_multi_slot_run(tmp_path):
+    row = plots.tpot_series(plots._load([_ramp_file(tmp_path, slots=1)]))[0]
+    assert "slots" not in plots._bar_label(row)
+
+
+def test_the_ceiling_series_uses_the_shared_predicate(tmp_path):
+    from analysis.when_local_wins import reaches_ceiling
+
+    path = _file(tmp_path)
+    data = json.loads(Path(path).read_text())
+    data["runs"][1].update(value=99.9, stdev=0.5)
+    Path(path).write_text(json.dumps(data))
+    (row,) = plots.tps_ceiling_series(plots._load([path]))
+    assert row["reaches_ceiling"] is reaches_ceiling(99.9, 0.5, 100.0) is True
+    assert row["position"] == "within"
+
+
+def test_two_ramp_files_with_different_budgets_each_get_their_own_budget_line(
+    tmp_path, monkeypatch
+):
+    figures = _figures(monkeypatch)
+    one = _ramp_file(tmp_path, name="one.json")
+    two = json.loads(Path(_ramp_file(tmp_path, name="two.json")).read_text())
+    two["derived"]["concurrency"]["budget_ms_per_token"] = 80.0
+    Path(tmp_path / "two.json").write_text(json.dumps(two))
+    plots.plot_concurrency(plots._load([one, str(tmp_path / "two.json")]), str(tmp_path / "c.png"))
+    labels = [t.get_text() for t in figures[0].axes[1].get_legend().get_texts()]
+    assert "budget 50 ms" in labels and "budget 80 ms" in labels
+
+
+def test_the_plot_functions_survive_a_hand_edited_file_too(tmp_path):
+    data = {"schema_version": "1.5", "env": None, "runs": [None, {"metric": "tpot_ms",
+            "value": "x"}], "derived": {"roofline": [], "concurrency": {"levels": [None]},
+            "cost_crossover": {"inputs": 3, "vs_api": [None]}}, "observed": "x"}
+    path = tmp_path / "w.json"
+    path.write_text(json.dumps(data))
+    loaded = plots._load([str(path)])
+    for fn in (plots.plot_tpot_by_quant, plots.plot_tps_vs_ceiling, plots.plot_cost_crossover,
+               plots.plot_concurrency):
+        assert fn(loaded, str(tmp_path / "x.png")) is None
