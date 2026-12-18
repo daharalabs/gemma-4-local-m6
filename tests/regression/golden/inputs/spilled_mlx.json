@@ -1,0 +1,57 @@
+{
+  "_fixture": "TEST INPUT: hand-written fixture for golden tests, not a measurement",
+  "schema_version": "1.2",
+  "env": {
+    "chip": "TEST INPUT machine",
+    "runtime": "mlx-lm",
+    "runtime_version": "TEST INPUT"
+  },
+  "runs": [
+    {
+      "metric": "ttft_ms",
+      "value": 150.0,
+      "stdev": 1.0,
+      "label": "MEASURE"
+    },
+    {
+      "metric": "tpot_ms",
+      "value": 50.0,
+      "stdev": 0.5,
+      "label": "MEASURE"
+    },
+    {
+      "metric": "tokens_per_sec",
+      "value": 20.0,
+      "stdev": 1.0,
+      "label": "MEASURE"
+    }
+  ],
+  "derived": {
+    "roofline": {
+      "tokens_per_sec_ceiling": 40.0,
+      "basis": "TEST INPUT weights only"
+    }
+  },
+  "observed": {
+    "label": "MEASURE",
+    "memory": {
+      "peak_rss_gb": 4.0,
+      "rss_scope": "process-tree",
+      "metal_peak_gb": 5.0,
+      "swap_increase_gb": 1.9,
+      "swap_tolerance_gb": 0.1,
+      "spilled": true,
+      "pressure_start": 1,
+      "pressure_peak": 2,
+      "sampler_error": null
+    },
+    "conditions": {
+      "ac_power": true,
+      "low_power_mode": false,
+      "pressure_level": 1,
+      "swap_used_gb": 17.7,
+      "load_average_1m": 5.1,
+      "other_llama_servers": 0
+    }
+  }
+}

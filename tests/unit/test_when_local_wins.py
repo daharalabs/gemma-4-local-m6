@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from analysis.when_local_wins import KNOWN_SCHEMAS, main, verdict
+from analysis.when_local_wins import KNOWN_SCHEMAS, caveats, main, reaches_ceiling, verdict
 
 
 def _data() -> dict:
@@ -26,6 +26,11 @@ def _data() -> dict:
             "memory": {
                 "peak_rss_gb": 4.2, "rss_scope": "process-tree", "metal_peak_gb": 5.0,
                 "swap_increase_gb": 0.0, "swap_tolerance_gb": 0.1, "spilled": False,
+                "pressure_start": 1, "pressure_peak": 1,
+            },
+            "conditions": {
+                "ac_power": True, "low_power_mode": False, "pressure_level": 1,
+                "swap_used_gb": 1.5, "load_average_1m": 0.8, "other_llama_servers": 0,
             },
         },
     }
@@ -240,3 +245,146 @@ def test_an_old_file_without_provenance_still_renders():
 def test_a_file_without_a_crossover_says_which_inputs_it_needs():
     text = verdict(_data())
     assert "--electricity-rate" in text and "--machine-cost" in text and "source" in text
+
+
+def _read_first(d) -> list[str]:
+    lines = verdict(d).splitlines()
+    if "Read first" not in lines:
+        return []
+    block = lines[lines.index("Read first") + 1:]
+    return block[: block.index("")]
+
+
+def test_a_clean_run_has_no_read_first_block():
+    assert "Read first" not in verdict(_data()).splitlines()
+    assert caveats(_data()) == []
+
+
+def test_a_spilled_run_starts_with_a_read_first_block():
+    d = _data()
+    d["observed"]["memory"].update(spilled=True, pressure_peak=2)
+    text = verdict(d)
+    lines = text.splitlines()
+    assert lines.index("Read first") < lines.index("Latency")
+    assert any("spilled" in c and "not a headline" in c for c in _read_first(d))
+
+
+def test_the_conditions_at_the_start_are_always_printed_and_other_jobs_are_not_detected():
+    text = verdict(_data())
+    assert "Conditions at the start" in text and "other jobs" in text and "not detected" in text
+    d = _data()
+    del d["observed"]["conditions"]
+    assert "not recorded" in verdict(d)
+
+
+def test_unreadable_conditions_are_caveats_not_silence():
+    d = _data()
+    d["observed"]["conditions"].update(ac_power=None, other_llama_servers=None,
+                                       low_power_mode=None)
+    d["observed"]["memory"].update(spilled=None, pressure_start=None, pressure_peak=None)
+    block = " ".join(_read_first(d))
+    for word in ("AC power", "other llama-server", "Low Power Mode", "spilled", "pressure"):
+        assert word in block, word
+    del d["observed"]["conditions"]
+    assert any("start conditions" in c for c in _read_first(d))
+    del d["observed"]["memory"]
+    assert any("memory reading" in c for c in _read_first(d))
+
+
+def test_started_above_normal_pressure_is_a_caveat_even_without_a_rise():
+    d = _data()
+    d["observed"]["memory"].update(pressure_start=2, pressure_peak=2)
+    assert any("started above normal" in c for c in _read_first(d))
+
+
+def test_a_client_only_rss_a_sampler_error_and_a_failed_cache_bypass_are_caveats():
+    d = _data()
+    d["observed"]["memory"].update(rss_scope="client-only", sampler_error="boom")
+    d["observed"]["server"] = {"cache_check": {"bypassed": False}}
+    block = " ".join(_read_first(d))
+    assert "client's" in block and "stopped early" in block and "prompt cache" in block
+    d["observed"]["server"] = {"cache_check": {"bypassed": None}}
+    assert "prompt cache" in " ".join(_read_first(d))
+    d["observed"]["server"] = {"cache_check": {"bypassed": True}}
+    assert "prompt cache" not in " ".join(_read_first(d))
+
+
+def test_a_lower_bound_ramp_and_a_level_with_errors_are_caveats():
+    d = _with_ramp("levels")
+    d["derived"]["concurrency"]["levels"] = [
+        {"concurrency": 2, "completed": 1, "errors": 1, "short": 0},
+        {"concurrency": 4, "completed": 4, "errors": 0, "short": 1},
+    ]
+    block = " ".join(_read_first(d))
+    assert "lower bound" in block
+    assert "2 users" in block and "4 users" in block
+
+
+@pytest.mark.parametrize("measured, stdev, ceiling, expect", [
+    (42.58, 0.30, 42.5, True), (42.3, 0.30, 42.5, True), (42.0, 0.30, 42.5, False),
+    (50.0, None, 42.5, True), (42.4, None, 42.5, False), (10.0, 0.1, None, False),
+    (10.0, 0.1, 0, False),
+])
+def test_reaches_ceiling_boundaries(measured, stdev, ceiling, expect):
+    assert reaches_ceiling(measured, stdev, ceiling) is expect
+
+
+def test_a_measured_rate_within_a_stdev_of_the_ceiling_names_no_cause():
+    d = _data()
+    d["runs"][2] = {"metric": "tokens_per_sec", "value": 99.8, "stdev": 0.5}
+    text = verdict(d)
+    assert "at or within one stdev of the 100.0 tok/s derived ceiling" in text
+    assert "cause is not established" in text
+    assert "real overhead" not in text and "(100% of the ceiling" not in text
+    assert any("ceiling" in c for c in _read_first(d))
+
+
+def test_the_overhead_sentence_is_only_for_a_run_with_no_caveats():
+    assert "real overhead" in verdict(_data())
+    d = _data()
+    d["observed"]["memory"]["spilled"] = True
+    text = verdict(d)
+    assert "real overhead" not in text and "Read first" in text
+
+
+def test_a_ramp_without_a_concurrency_block_prints_no_none_and_no_api_claim():
+    d = _data()
+    d["runs"].append({"metric": "max_concurrent_users", "value": 4})
+    text = verdict(d)
+    assert "None" not in text and "Held 4 concurrent users" in text
+    assert "budget is not recorded" in text and "where throughput wins" not in text
+    d["derived"]["concurrency"] = {"budget_ms_per_token": 50.0}
+    assert "where throughput wins" not in verdict(d)  # limited_by unknown: no claim
+
+
+def test_a_crossover_missing_fields_is_a_message_not_a_crash():
+    d = _data()
+    d["derived"]["cost_crossover"] = {"power_source": "assumed via --power-watts (not measured)",
+                                      "inputs": {"provenance": {"currency": "XTS"}},
+                                      "vs_api": [{"breakeven_output_tokens": 5}]}
+    text = verdict(d)
+    assert "crossover incomplete" in text and "local_usd_per_1m_output_tokens" in text
+    assert "machine_cost" in text and "api_name" in text
+
+
+def test_every_crossover_says_the_power_is_on_die():
+    for source in ("assumed via --power-watts (not measured)", "measured (powermetrics)"):
+        d = _with_crossover(power_source=source)
+        text = verdict(d)
+        assert "on-die CPU+GPU+ANE power" in text and "understated" in text
+
+
+def test_assumed_power_is_a_caveat_and_measured_power_is_not():
+    assumed = _with_crossover(power_source="assumed via --power-watts (not measured)")
+    measured = _with_crossover(power_source="measured (powermetrics)")
+    assert any("assumed" in c for c in _read_first(assumed))
+    assert not any("assumed" in c for c in _read_first(measured))
+
+
+def test_a_pressure_rise_without_a_spill_is_still_a_caveat_and_is_not_said_twice_when_spilled():
+    d = _data()
+    d["observed"]["memory"].update(pressure_start=1, pressure_peak=2, spilled=False)
+    assert any("reached level 2" in c for c in _read_first(d))
+    d["observed"]["memory"]["spilled"] = True
+    block = " ".join(_read_first(d))
+    assert "spilled" in block and "reached level" not in block
