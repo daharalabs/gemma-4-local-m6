@@ -11,7 +11,6 @@ pytest.importorskip("matplotlib")
 
 from analysis import plots  # noqa: E402
 
-
 _REAL_CLOSE = plots.plt.close  # tests below replace plt.close to capture figures
 
 
