@@ -1,6 +1,6 @@
 # Gemma 4, fully local
 
-[![CI](https://github.com/sourav-dhar/gemma-4-local-m6/actions/workflows/ci.yml/badge.svg)](https://github.com/sourav-dhar/gemma-4-local-m6/actions/workflows/ci.yml)
+[![CI](https://github.com/daharalabs/gemma-4-local-m6/actions/workflows/ci.yml/badge.svg)](https://github.com/daharalabs/gemma-4-local-m6/actions/workflows/ci.yml)
 
 Built on the [Gemma 4, fully local starter](https://github.com/VizuaraAI/capstone-gemma-4-local) by Vizuara AI Labs (Apache-2.0); retargeted to an Apple M6 / 32 GB reference machine.
 
