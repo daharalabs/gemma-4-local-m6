@@ -1,7 +1,7 @@
 # Roadmap
 
 One milestone per session (design: `docs/superpowers/specs/2026-12-14-m6-capstone-design.md` §6).
-Every row is a GitHub issue in `sourav-dhar/gemma-4-local-m6`; the issue holds the acceptance criteria and test plan.
+Every row is a GitHub issue in `daharalabs/gemma-4-local-m6`; the issue holds the acceptance criteria and test plan.
 Status is updated in each session's last PR (see `docs/HANDOFF.md`).
 
 | Milestone | Issue | Title | Status |
