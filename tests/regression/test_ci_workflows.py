@@ -93,7 +93,7 @@ def test_actions_are_pinned_to_commit_shas_and_do_not_persist_credentials():
 
 
 def test_secret_scan_covers_full_history():
-    """gitleaks-action only scans the event's commit range; the CLI step covers everything."""
+    """The CLI step scans every commit, not only the event's commit range."""
     workflow = _workflows()["secrets.yml"]
     steps = list(_steps(workflow))
     checkout = next(s for _, s in steps if s.get("uses", "").startswith("actions/checkout@"))
